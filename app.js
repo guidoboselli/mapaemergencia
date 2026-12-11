@@ -201,9 +201,14 @@ function renderLive() {
     : pre + " · " + fmt(STATS.vecinos) + " vecinos · " + fmt(STATS.ultima_hora) + " en la última hora";
 }
 async function loadStats() { try { STATS = await store.stats(); renderLive(); renderStatsBox(); } catch (e) { console.error(e); } }
+/* ---------- ciudad elegida (arranca en Asunción) ---------- */
+const CIUDADES = [...new Set(FEATS.map((f) => f.properties.ciudad || "Asunción"))];
+let CITY = CIUDADES[0];
+const cityOf = (id) => (BY_ID[id] ? BY_ID[id].properties.ciudad || "Asunción" : null);
+const inCity = (id) => cityOf(id) === CITY;
 function current() {
   const cut = Date.now() - view.hours * 3600e3;
-  return [...reports.values()].filter((r) => new Date(r.created_at).getTime() >= cut);
+  return [...reports.values()].filter((r) => new Date(r.created_at).getTime() >= cut && (!BY_ID[r.barrio_id] || inCity(r.barrio_id)));
 }
 
 /* ---------- agregación por barrio ---------- */
@@ -270,6 +275,7 @@ const layer = L.geoJSON(window.BARRIOS, {
   style: () => ({ color: dark ? "#0d1014" : "#ffffff", weight: 1.2, fillColor: COL.nd, fillOpacity: 0.55 }),
   onEachFeature: (f, l) => l.on("click", (e) => openPopup(f, e.latlng))
 }).addTo(map);
+const ALLL = layer.getLayers(); // todas las capas de barrios, estén o no visibles
 
 const ptsLayer = L.layerGroup();
 if (view.pts) ptsLayer.addTo(map);
@@ -297,7 +303,7 @@ let popupFeat = null;
 function openPopup(f, latlng) {
   popupFeat = f;
   L.popup({ maxWidth: 280, autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
-    .setLatLng(latlng || layer.getLayers().find((l) => l.feature === f).getBounds().getCenter())
+    .setLatLng(latlng || ALLL.find((l) => l.feature === f).getBounds().getCenter())
     .setContent(popupHtml(f)).openOn(map);
 }
 map.on("popupopen", () => $("#legend").classList.add("hide"));
@@ -329,7 +335,7 @@ function renderLegend() {
 /* ---------- lista de barrios ---------- */
 function renderList() {
   const all = current();
-  const ids = FEATS.map((f) => f.properties.id);
+  const ids = FEATS.filter((f) => inCity(f.properties.id)).map((f) => f.properties.id);
   const nm = (id) => BY_ID[id].properties.nombre;
   const cmp = {
     crit: (x, y) => value(AGG[y]) - value(AGG[x]) || AGG[y].n - AGG[x].n,
@@ -403,7 +409,7 @@ function renderProgreso() {
   const mx = Math.max(1, ...cols.map((c) => Math.max(c.up, c.dn)));
   const bars = cols.map((c, i) => `<div class="pc" title="${c.h} h: ${c.up} volvió · ${c.dn} se cortó"><div class="pu"><i style="height:${(c.up / mx) * 100}%"></i></div><div class="pd"><i style="height:${(c.dn / mx) * 100}%"></i></div><span>${i % 3 === 2 || i === H - 1 ? c.h + "h" : ""}</span></div>`).join("");
   const net = {};
-  for (const c of rec) if (c.servicio === "luz" && BY_ID[c.barrio_id]) net[c.barrio_id] = (net[c.barrio_id] || 0) + (c.cambio === "volvio" ? 1 : -1);
+  for (const c of rec) if (c.servicio === "luz" && inCity(c.barrio_id)) net[c.barrio_id] = (net[c.barrio_id] || 0) + (c.cambio === "volvio" ? 1 : -1);
   const top = Object.entries(net).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
   el.innerHTML = `<b>Progreso · últimas ${view.hours} h</b>
     <div class="pg"><div><span class="pl">Luz</span><span class="up">▲ ${fmt(n("luz", "volvio"))} volvió</span><span class="dn">▼ ${fmt(n("luz", "se_corto"))} se cortó</span></div>
@@ -433,7 +439,7 @@ function onPickBarrio(e) {
   const b = e.target.closest("button[data-id]"); if (!b) return;
   const f = BY_ID[b.dataset.id];
   closeSheets();
-  const l = layer.getLayers().find((x) => x.feature === f);
+  const l = ALLL.find((x) => x.feature === f);
   map.fitBounds(l.getBounds(), { paddingTopLeft: [20, 140], paddingBottomRight: [20, 100], maxZoom: 15 });
   setTimeout(() => openPopup(f), 350);
 }
@@ -1129,13 +1135,24 @@ async function load() {
     $("#liveTxt").textContent = "No se pudieron cargar los reportes. Reintentando…";
   }
 }
+// selector de ciudad: muestra solo los barrios de la ciudad elegida
+function setCity(c, fit = true) {
+  if (!CIUDADES.includes(c)) return;
+  CITY = c; $("#citySel").value = c;
+  popupFeat = null; map.closePopup();
+  layer.clearLayers();
+  ALLL.filter((l) => (l.feature.properties.ciudad || "Asunción") === c).forEach((l) => layer.addLayer(l));
+  if (fit) map.fitBounds(layer.getBounds(), { paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80] });
+  render();
+}
+$("#citySel").innerHTML = CIUDADES.map((c) => `<option>${esc(c)}</option>`).join("");
+$("#citySel").addEventListener("change", (e) => setCity(e.target.value));
 // nombres de barrios sobre el mapa (ayudan a ubicarse; se ven desde zoom 14)
-layer.eachLayer((l) => l.bindTooltip(l.feature.properties.nombre, { permanent: true, direction: "center", className: "blabel", interactive: false }));
+ALLL.forEach((l) => l.bindTooltip(l.feature.properties.nombre, { permanent: true, direction: "center", className: "blabel", interactive: false }));
 const zoomCls = () => $("#map").classList.toggle("showlabels", map.getZoom() >= 14);
 map.on("zoomend", zoomCls);
-map.fitBounds(layer.getBounds(), { paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80] });
+setCity(CITY);
 zoomCls();
-render();
 load().then(() => { store.subscribe(); retryPending(); });
 loadPuntos(); loadStats(); loadCambios();
 // Ahorro de tráfico: con el canal en vivo funcionando, los datos llegan solos.

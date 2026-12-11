@@ -57,6 +57,9 @@ window.CONFIG = {
       { nombre: "Atención ciudadana", wa: "595216273512", detalle: "WhatsApp 021 627 3512" },
       { nombre: "Atención ciudadana (llamadas)", tel: "0216273211", detalle: "021 627 3211" },
       { nombre: "Atención ciudadana (llamadas)", tel: "0216273510", detalle: "021 627 3510" }
+    ]},
+    { titulo: "Municipalidad de Lambaré", items: [
+      { nombre: "Teléfono de la Municipalidad", tel: "021908116", detalle: "(021) 908 116 · Av. Dr. Luis María Argaña, Lambaré" }
     ]}
   ],
   CONSEJOS: [

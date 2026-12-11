@@ -68,7 +68,16 @@ button{cursor:pointer}
 .filters select{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 10px;font-size:14px;min-height:36px}
 .sep{flex:none;width:1px;background:var(--line);margin:4px 2px}
 #ops{display:none;gap:6px;flex:none}#ops.show{display:flex}
+#capasBtn.part{border-color:var(--acc);color:var(--acc)}#capasBtn.none{border-color:var(--bad);color:var(--bad)}
+.capas{position:fixed;z-index:1150;min-width:250px;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 8px 28px #0004}
+.capas button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;border:0;background:none;border-radius:10px;padding:0 10px;font-size:15px;text-align:left}
+.capas button:hover{background:var(--bg2)}
+.capas .ck{width:20px;height:20px;border-radius:5px;border:2px solid var(--line);flex:none;display:grid;place-items:center;font-size:13px;line-height:1;color:#fff}
+.capas [aria-checked=true] .ck{background:var(--acc);border-color:var(--acc)}.capas [aria-checked=true] .ck::after{content:"✓"}
+.capas .all{font-weight:650;border-bottom:1px solid var(--line);border-radius:10px 10px 0 0;margin-bottom:4px}
+.capas small{color:var(--mut);font-size:12.5px;margin-left:auto;font-variant-numeric:tabular-nums}
 </style>
+<div class="capas" id="capas" role="menu" aria-label="Qué ver en el mapa" hidden></div>
 <header class="top" id="top">
   <div class="tl"><h1>Mapa de emergencia <span class="city">· Asunción</span></h1>
   <div class="live"><span class="dot" id="liveDot"></span><span id="liveTxt">Cargando…</span></div></div>
@@ -82,12 +91,12 @@ button{cursor:pointer}
   <div class="demo" id="demo"><b>Prueba:</b> <span>datos solo en este equipo</span>
     <button id="demoSeed">Datos de ejemplo</button><button id="demoClear">Borrar</button></div>
   <nav class="filters" aria-label="Qué mostrar">
-    <button class="chip" id="ptsBtn" aria-pressed="true">Ver reportes</button>
+    <button class="chip" id="capasBtn" aria-haspopup="true" aria-expanded="false" aria-controls="capas">Ver todo ▾</button>
     <span class="sep"></span>
     <button class="chip" data-mode="general" aria-pressed="true">General</button>
-    <button class="chip" data-mode="luz" aria-pressed="false">Luz</button>
-    <button class="chip" data-mode="agua" aria-pressed="false">Agua</button>
-    <button class="chip" data-mode="senal" aria-pressed="false">Señal</button>
+    <button class="chip" data-mode="luz" aria-pressed="false">💡 Luz</button>
+    <button class="chip" data-mode="agua" aria-pressed="false">💧 Agua</button>
+    <button class="chip" data-mode="senal" aria-pressed="false">📱 Señal</button>
     <span id="ops"></span>
     <span class="sep"></span>
     <select id="win" aria-label="Período">
@@ -105,7 +114,7 @@ button{cursor:pointer}
 :root[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}
 .blabel{background:none;border:0;box-shadow:none;color:#1b1f24;font-weight:650;font-size:12px;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;padding:0;display:none;white-space:nowrap}
 .blabel::before{display:none}.showlabels .blabel{display:block}
-.legend.hide{display:none}.legend{position:fixed;z-index:900;left:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12px;line-height:1.6;box-shadow:0 2px 8px #0002}
+.legend.hide,.legend.off{display:none}.legend{position:fixed;z-index:900;left:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12px;line-height:1.6;box-shadow:0 2px 8px #0002}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .legend b{display:block;font-size:12px}
 .pin{position:fixed;z-index:950;left:50%;top:50%;transform:translate(-50%,-100%);display:none;pointer-events:none}
@@ -121,6 +130,10 @@ button{cursor:pointer}
 .pp td{padding:3px 0;border-top:1px solid #e5e8eb}
 .pp td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pp .note{margin-top:8px;font-size:12.5px;color:#333;background:#f3f4f6;border-radius:6px;padding:6px 8px}
+.ar-m{position:relative;width:32px;height:32px;border-radius:50%;background:#fff;border:3px solid #1f9d55;display:grid;place-items:center;font-size:18px;line-height:1;box-shadow:0 2px 6px #0006}
+.ar-m.b1{border-color:#f0b400}.ar-m.b2{border-color:#d7263d}.ar-m.old{opacity:.6}
+.ar-m i{position:absolute;right:-7px;top:-7px;font-style:normal;font-size:12px;background:#ffd400;border:2px solid #fff;border-radius:50%;width:19px;height:19px;display:grid;place-items:center}
+.pp .warn{margin-top:8px;font-size:12.5px;color:#7a1020;background:#fde8ea;border-radius:6px;padding:6px 8px}
 </style>
 <div id="map" role="application" aria-label="Mapa de barrios de Asunción"></div>
 <div class="legend" id="legend"></div>
@@ -134,8 +147,9 @@ button{cursor:pointer}
 .dock{position:fixed;z-index:900;left:0;right:0;bottom:0;padding:10px 10px calc(10px + var(--safe-b));display:flex;gap:8px;background:linear-gradient(transparent,var(--bg) 35%)}
 .btn{border:0;border-radius:12px;min-height:50px;padding:0 16px;font-weight:650;font-size:16px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .btn.primary{background:var(--acc);color:#fff;flex:1.5}
-.dock .btn{padding:0 10px;font-size:15px;gap:6px}
+.dock .btn{padding:0 10px;font-size:15px;gap:6px;line-height:1.15}
 @media(max-width:380px){.dock .btn svg{display:none}}
+@media(max-width:430px){.dock .btn{padding:0 6px;font-size:14px;gap:4px}.dock .btn.primary{flex:1.2}}
 .btn.ghost{background:var(--bg2);color:var(--ink);border:1px solid var(--line);flex:1}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn svg{flex:none}
@@ -154,6 +168,7 @@ button{cursor:pointer}
 </style>
 <div class="dock">
   <button class="btn ghost" id="openList"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Barrios</button>
+  <button class="btn ghost" id="openArbol" aria-label="Marcar un árbol caído"><span aria-hidden="true" style="font-size:19px;line-height:1">🌳</span>Árbol caído</button>
   <button class="btn ghost" id="openAyuda"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17s-7-4.3-7-9.2A3.8 3.8 0 0 1 10 5.6a3.8 3.8 0 0 1 7 2.2C17 12.7 10 17 10 17z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Ayuda</button>
   <button class="btn primary" id="openReport"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s-6-6.2-6-10.2a6 6 0 0 1 12 0C16 11.8 10 18 10 18z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="8" r="2.2" fill="currentColor"/></svg>Reportar mi situación</button>
 </div>
@@ -321,6 +336,8 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
       <button class="btn ghost" data-dl="reportes-csv">Todos los reportes <small>CSV · historial completo</small></button>
       <button class="btn ghost" data-dl="reportes-geojson">Todos los reportes <small>GeoJSON · historial completo</small></button>
       <button class="btn ghost" data-dl="cambios-csv">Cambios de estado <small>CSV · últimas 24 h</small></button>
+      <button class="btn ghost" data-dl="arboles-csv">Árboles caídos <small>CSV · con estado actual</small></button>
+      <button class="btn ghost" data-dl="arboles-geojson">Árboles caídos <small>GeoJSON · para QGIS</small></button>
       <button class="btn ghost" data-dl="puntos-csv">Puntos de ayuda <small>CSV · con estado actual</small></button>
       <button class="btn ghost" data-dl="puntos-geojson">Puntos de ayuda <small>GeoJSON · para QGIS</small></button>
     </div>
@@ -418,6 +435,37 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
     <h3>¡Gracias! Punto publicado</h3>
     <p>Ya aparece en el mapa. Si cambia algo (cierran, se corta el internet), abrí el punto y tocá «Ya no está».</p>
     <a class="btn wa" id="ptWa" href="#" target="_blank" rel="noopener">Avisar por WhatsApp</a>
+    <button class="btn ghost" style="width:100%;margin-top:8px" data-close>Ver el mapa</button>
+  </div>
+</section>
+
+<style>
+.dup{background:#fff4cc;color:#4a3800;border-radius:12px;padding:10px 12px;font-size:14px;margin:8px 0 0}
+.dup .btn{width:100%;min-height:44px;margin-top:8px;background:#4a3800;color:#fff;font-size:15px}
+.cab{background:#fde8ea;color:#7a1020;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:8px}
+</style>
+<section class="sheet" id="sheetArbol" aria-labelledby="hArbol" role="dialog" aria-modal="true">
+  <div class="grab"></div>
+  <div class="sh"><h2 id="hArbol">🌳 Árbol caído</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div id="arForm">
+    <p style="margin:0 0 10px;font-size:14px;color:var(--mut)">Marcalo con precisión para que vecinos y cuadrillas sepan por dónde no pasar. Se publica en el mapa con la ubicación exacta (no es tu casa).</p>
+    <div class="q" style="margin-top:4px"><span>¿Dónde está?</span>
+      <div class="loc" id="arLoc"><svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s-6-6.2-6-10.2a6 6 0 0 1 12 0C16 11.8 10 18 10 18z" fill="none" stroke="currentColor" stroke-width="2"/></svg><div class="t" id="arLocTxt">Marcá el lugar exacto del árbol</div></div>
+      <div class="locbtns"><button class="btn ghost" id="arGps">Estoy ahí (GPS)</button><button class="btn ghost" id="arPick">Marcar en el mapa</button></div>
+      <div class="dup" id="arDup" hidden></div></div>
+    <div class="q"><span>¿Corta el paso?</span><div class="yn y3" data-ar="bloquea"><button data-v="0" aria-pressed="false">Toda la calle</button><button data-v="1" aria-pressed="false">Una parte</button><button data-v="2" aria-pressed="false">No</button></div></div>
+    <div class="q"><span>¿Hay cables caídos o tocados?</span><div class="yn" data-ar="cables"><button data-v="0" aria-pressed="false">Sí, hay cables</button><button data-v="1" aria-pressed="false">No</button></div>
+      <div class="cab" id="arCab" hidden><b>⚡ No te acerques ni toques los cables.</b> Avisá a la ANDE al 160 (opción 1).</div></div>
+    <div class="err" id="arErr" role="alert"></div>
+    <button class="btn primary send" id="arSend">Marcar en el mapa</button>
+    <p class="privacy">Los árboles son públicos y no se guarda quién los marcó. Si ya lo retiraron, abrí el árbol en el mapa y tocá «Ya lo retiraron».<br><b>¿Hay heridos o peligro? Llamá al 911.</b></p>
+  </div>
+  <div class="done" id="arDone" hidden>
+    <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="#1f9d55"/><path d="M17 29l7 7 15-16" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <h3>¡Gracias! Árbol marcado</h3>
+    <p id="arDoneTxt">Ya aparece en el mapa para todos.</p>
+    <a class="btn wa" id="arWa" href="#" target="_blank" rel="noopener" hidden>Avisar a la Municipalidad por WhatsApp</a>
+    <button class="btn ghost" style="width:100%;margin-top:8px" id="arOtro">Marcar otro árbol</button>
     <button class="btn ghost" style="width:100%;margin-top:8px" data-close>Ver el mapa</button>
   </div>
 </section>

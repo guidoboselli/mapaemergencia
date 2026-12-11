@@ -49,6 +49,13 @@ En `reportes`, pedí las columnas por nombre: `select=*` falla porque incluye la
 
 **Campos de `reportes`:** `created_at` (UTC), `lat` y `lng` (redondeados a ~100 m), `barrio_id` (código INE), `luz`, `agua`, `senal` (tiene algo de señal), `senal_nivel` (0 sin · 1 va y viene · 2 buena), `operadora`, `sin_luz_desde` (inicio del corte general, si sigue sin luz desde entonces), `recorte` (volvió la luz y se cortó otra vez), `arbol` (árbol caído en la cuadra: 0 no hay · 1 en la vereda · 2 ocupa un carril · 3 corta todo el paso · 4 sobre cables), `foto` (ruta de la foto opcional del árbol en el bucket público `arboles` de Supabase Storage) y `device_id` (identificador aleatorio del navegador). Los comentarios **no son públicos**.
 
+**Árboles marcados en la calle** (`supabase-parche-6.sql`): aparte del reporte de casa, cualquiera puede marcar un árbol que vea. Tabla `arboles`: `lat` y `lng` **exactos** (5 decimales, ~1 m: no es una vivienda y la precisión sirve para esquivarlo o retirarlo), `barrio_id`, `arbol` (misma escala: 1 en la vereda · 2 ocupa un carril · 3 corta todo el paso · 4 sobre cables) y `foto` (mismo bucket `arboles`). Tabla `arboles_votos`: `arbol_id` y `sigue` (sigue ahí / ya lo retiraron). En estas dos tablas el `device_id` **no es público**, para que la ubicación exacta de un árbol no se pueda cruzar con los reportes de casa del mismo navegador. Antiabuso: 1 árbol cada 30 s por dispositivo, 300 por minuto en total y 1 confirmación por árbol cada 10 min. La app lo oculta si la última novedad es «ya lo retiraron» o si nadie lo confirmó en 7 días.
+
+```
+GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/arboles?select=id,created_at,lat,lng,barrio_id,arbol,foto
+GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/arboles_votos?select=arbol_id,sigue,created_at
+```
+
 **`evolucion`:** por hora (48 h), cantidad de reportes y cuántos dicen sin luz o sin agua. **`ultimos`:** el último reporte de cada dispositivo en 24 h. **`cambios`:** transiciones entre reportes del mismo dispositivo (volvió o se cortó la luz y el agua; mejoró o empeoró la señal), de las últimas 48 h.
 
 ## Cómo se calcula el semáforo

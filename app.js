@@ -127,6 +127,14 @@ const Demo = {
   async insertPunto(p) { const row = { ...p, id: Date.now(), created_at: new Date().toISOString() }; ls.set(this.pk, [...ls.get(this.pk, []), row]); return row; },
   async insertVoto(v) { const row = { ...v, id: Date.now(), created_at: new Date().toISOString() }; ls.set(this.vk, [...ls.get(this.vk, []), row]); return row; },
   async loadCambios() { return computeCambios(this.all()); },
+  mk: "sb_demo_marcados", mvk: "sb_demo_marcados_votos",
+  async loadMarcados() { return { arboles: ls.get(this.mk, []), votos: ls.get(this.mvk, []) }; },
+  async insertMarcado(a) {
+    const list = ls.get(this.mk, []), last = list.filter((x) => x.device_id === a.device_id).pop();
+    if (last && Date.now() - new Date(last.created_at) < 30000) throw new Error("Esperá medio minuto antes de marcar otro árbol.");
+    const row = { ...a, id: Date.now(), created_at: new Date().toISOString() }; ls.set(this.mk, [...list, row]); return row;
+  },
+  async insertMarcVoto(v) { const row = { ...v, created_at: new Date().toISOString() }; ls.set(this.mvk, [...ls.get(this.mvk, []), row]); return row; },
   async stats() {
     const all = this.all(), h = Date.now() - 3600e3;
     return { reportes: all.length, vecinos: new Set(all.map((r) => r.device_id)).size, ultima_hora: all.filter((r) => new Date(r.created_at) > h).length, puntos: ls.get(this.pk, []).length };
@@ -189,6 +197,26 @@ const Supa = {
   async insertVoto(v) {
     const { error } = await sb.from("puntos_votos").insert(v);
     if (error) throw new Error(/poco/i.test(error.message) ? "Ya confirmaste este punto hace poco." : "No se pudo enviar. Revisá tu conexión.");
+    return { ...v, created_at: new Date().toISOString() };
+  },
+  // árboles marcados en la calle: se leen sin device_id; el insert no pide la fila de vuelta (no hay permiso de lectura sobre device_id)
+  async loadMarcados() {
+    const since = new Date(Date.now() - 14 * 86400e3).toISOString();
+    const [a, b] = await Promise.all([
+      sb.from("arboles").select("id,created_at,lat,lng,barrio_id,arbol,foto").gte("created_at", since).order("created_at", { ascending: false }).limit(5000),
+      sb.from("arboles_votos").select("arbol_id,sigue,created_at").gte("created_at", since).order("created_at", { ascending: false }).limit(20000)
+    ]);
+    if (a.error) throw a.error; if (b.error) throw b.error;
+    return { arboles: a.data, votos: b.data };
+  },
+  async insertMarcado(a) {
+    const { error } = await sb.from("arboles").insert(a);
+    if (error) throw new Error(/segundo|minuto/i.test(error.message) ? "Esperá medio minuto antes de marcar otro árbol." : "No se pudo publicar. Revisá tu conexión e intentá de nuevo.");
+    return null;
+  },
+  async insertMarcVoto(v) {
+    const { error } = await sb.from("arboles_votos").insert(v);
+    if (error) throw new Error(/poco/i.test(error.message) ? "Ya confirmaste este árbol hace poco." : "No se pudo enviar. Revisá tu conexión.");
     return { ...v, created_at: new Date().toISOString() };
   },
   async stats() { const { data, error } = await sb.from("estadisticas").select("*").single(); if (error) throw error; return data; },
@@ -539,6 +567,7 @@ function renderArboles() {
         ${fotos ? `<div class="pfotos">${fotos}</div>` : ""}
         <div class="m" style="margin-top:6px">Ubicación aproximada (cuadra).</div></div>`, { maxWidth: 280, autoPanPaddingTopLeft: [10, TOPPAD] }).addTo(arbLayer);
   }
+  renderMarcados();
 }
 function setArb(on) {
   arbOn = on; arbOn ? arbLayer.addTo(map) : arbLayer.remove();
@@ -550,10 +579,11 @@ function renderArbRes() {
   const cs = arbolCells(), cnt = (v) => cs.filter((c) => c.max === v).length;
   const lev = CAMBIOS.filter((c) => c.servicio === "arbol" && Date.now() - new Date(c.created_at) < view.hours * 3600e3).length;
   el.hidden = false;
-  el.innerHTML = `<b>Árboles caídos · ${perTxt()}</b><p class="pe">Reportados en <b>${fmt(cs.length)}</b> cuadras: <b style="color:${COL.bad}">${fmt(cnt(3))}</b> cortan el paso, <b style="color:${COL.bad}">${fmt(cnt(4))}</b> sobre cables, <b>${fmt(cnt(2))}</b> ocupan un carril y <b>${fmt(cnt(1))}</b> en la vereda.${lev ? ` <span style="color:${COL.ok}">▲ ${fmt(lev)} levantados</span>.` : ""} <button class="lk" id="arbVer">${arbOn ? "Ocultar del mapa" : "Ver en el mapa"}</button></p>`;
+  el.innerHTML = `<b>Árboles caídos · ${perTxt()}</b><p class="pe">Reportados en <b>${fmt(cs.length)}</b> cuadras: <b style="color:${COL.bad}">${fmt(cnt(3))}</b> cortan el paso, <b style="color:${COL.bad}">${fmt(cnt(4))}</b> sobre cables, <b>${fmt(cnt(2))}</b> ocupan un carril y <b>${fmt(cnt(1))}</b> en la vereda.${lev ? ` <span style="color:${COL.ok}">▲ ${fmt(lev)} levantados</span>.` : ""}${(() => { const m = marcVisibles().length; return m ? ` Además, <b>${fmt(m)}</b> marcado${m > 1 ? "s" : ""} en la calle con ubicación exacta.` : ""; })()} <button class="lk" id="arbVer">${arbOn ? "Ocultar del mapa" : "Ver en el mapa"}</button> · <button class="lk" id="arbMarcar">🌳 Marcar un árbol que viste</button></p>`;
 }
 document.addEventListener("click", (e) => {
   if (e.target.closest("#arbVer")) { setArb(!arbOn); if (arbOn) closeSheets(); }
+  if (e.target.closest("#arbMarcar")) openMarcForm();
   if (e.target.closest("#arbChip")) setArb(!arbOn);
   if (e.target.closest("#shareRes")) compartirResumen();
 });
@@ -695,7 +725,7 @@ function resetForm() {
   paintForm();
 }
 function paintForm() {
-  $$(".yn").forEach((g) => g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", form[g.dataset.q] != null && +b.dataset.v === +form[g.dataset.q])));
+  $$(".yn[data-q]").forEach((g) => g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", form[g.dataset.q] != null && +b.dataset.v === +form[g.dataset.q])));
   $$("#opsel button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.o === form.operadora));
   $("#desde").hidden = form.luz !== false;
   const fb = $("#fotoBox"); if (fb) fb.hidden = !(form.arbol > 0);
@@ -711,7 +741,7 @@ function paintForm() {
   }
   $("#cnt").textContent = $("#nota").value.length;
 }
-$$(".yn").forEach((g) => g.addEventListener("click", (e) => {
+$$(".yn[data-q]").forEach((g) => g.addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   const q = g.dataset.q;
   if (q === "arbol") form.arbol = form.arbol === +b.dataset.v ? null : +b.dataset.v; // opcional: tocar de nuevo lo desmarca
@@ -731,7 +761,8 @@ let pickTarget = PICK_REPORT;
 function startPick(lat, lng, msg, target) {
   picking = true; pickTarget = target || PICK_REPORT;
   closeSheets();
-  if (lat != null) map.setView([lat, lng], 16); else if (map.getZoom() < 14) map.setZoom(14);
+  const z = pickTarget.zoom || 16; // los árboles marcados piden más zoom para ubicarlos con precisión
+  if (lat != null) map.setView([lat, lng], z); else if (map.getZoom() < z - 2) map.setZoom(z - 2);
   $("#pin").classList.add("show"); $("#pinbar").classList.add("show");
   $(".dock").style.display = "none";
   $("#pinTxt").textContent = msg || "Mové el mapa hasta que el pin quede sobre tu casa.";
@@ -1162,6 +1193,156 @@ $("#ptSend").addEventListener("click", async () => {
   finally { b.disabled = false; b.textContent = "Publicar punto"; }
 });
 
+/* ---------- árboles marcados en la calle (aparte del reporte de casa) ---------- */
+// Cualquier árbol que veas en tu barrio o trayecto, con ubicación EXACTA (~1 m): no es una vivienda.
+// Misma escala que la pregunta del reporte (ARB: 1 vereda · 2 carril · 3 corta el paso · 4 sobre cables).
+// El device_id no se publica, para no cruzar un árbol exacto con los reportes de casa.
+const MARC = new Map(), MARC_VOTOS = new Map(); // id -> árbol ; id -> [votos]
+const marcReal = (a) => a.id != null && !String(a.id).startsWith("tmp"); // ya tiene id del servidor
+function marcState(a) {
+  const vs = MARC_VOTOS.get(String(a.id)) || [];
+  const ev = [{ s: true, t: a.created_at }, ...vs.map((v) => ({ s: v.sigue, t: v.created_at }))].sort((x, y) => (x.t < y.t ? 1 : -1));
+  const last = ev[0], si = vs.filter((v) => v.sigue).length, no = vs.length - si;
+  if (!last.s) return { k: "off", txt: "Avisaron que ya lo retiraron · " + ago(last.t), si, no, last: last.t };
+  const h = hoursSince(last.t);
+  if (h > 7 * 24) return { k: "off", txt: "Sin confirmar hace más de 7 días", si, no, last: last.t };
+  if (h > 48) return { k: "old", txt: "Sin confirmar " + ago(last.t), si, no, last: last.t };
+  return { k: "ok", txt: (si ? "Confirmado " : "Marcado ") + ago(last.t), si, no, last: last.t };
+}
+const marcVisibles = () => [...MARC.values()].filter((a) => marcState(a).k !== "off");
+const gmaps = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${(+lat).toFixed(5)},${(+lng).toFixed(5)}`;
+function marcWa(a) {
+  if (!C.ARBOLES_WA) return "";
+  const f = BY_ID[a.barrio_id] || barrioAt(a.lat, a.lng);
+  const txt = `Hola, quiero reportar un árbol caído${f ? " en el barrio " + f.properties.nombre : ""} (${ARB[a.arbol].toLowerCase()}). Ubicación exacta: ${gmaps(a.lat, a.lng)}${a.foto && fotoUrl(a.foto) && !DEMO ? " · Foto: " + fotoUrl(a.foto) : ""} (enviado desde ${(C.SITIO_URL || "mapaemergencia.org").replace(/^https?:\/\//, "").replace(/\/$/, "")})`;
+  return "https://wa.me/" + String(C.ARBOLES_WA).replace(/\D/g, "") + "?text=" + encodeURIComponent(txt);
+}
+function marcPopup(a) {
+  const st = marcState(a), f = BY_ID[a.barrio_id], wa = marcWa(a), u = a.foto ? fotoUrl(a.foto) : "";
+  return `<div class="pp"><h3>Árbol caído · <span style="color:${ARB_COL[a.arbol]}">${esc(ARB[a.arbol].toLowerCase())}</span></h3>
+    <div class="m">${f ? esc(f.properties.nombre) : "Gran Asunción"} · <span class="st ${st.k}">${esc(st.txt)}</span></div>
+    <div>Ubicación exacta, marcado por un vecino en la calle.</div>
+    ${a.arbol === 4 ? `<div class="note" style="background:#fde8ea;color:#7a1020">⚡ <b>Sobre cables.</b> No te acerques. ANDE: 160.</div>` : ""}
+    ${u ? `<div class="pfotos"><a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto del árbol caído" loading="lazy"></a></div>` : ""}
+    <div class="acts">${marcReal(a) ? `<button class="y" data-amvote="1" data-id="${esc(a.id)}">Sigue ahí</button><button class="n" data-amvote="0" data-id="${esc(a.id)}">Ya lo retiraron</button>` : ""}
+      ${wa ? `<a class="c" href="${esc(wa)}" target="_blank" rel="noopener" style="background:#1fa855">Avisar a la Municipalidad</a>` : ""}
+      <a class="c" href="${esc(gmaps(a.lat, a.lng))}" target="_blank" rel="noopener" style="background:#f3f4f6;color:#14181d">Ver en Google Maps</a></div>
+    <div class="vmsg" id="amvmsg"></div>
+    ${st.si || st.no ? `<div class="m" style="margin:4px 0 0">${st.si} confirmaron que sigue · ${st.no} que ya no está</div>` : ""}
+  </div>`;
+}
+function openMarcado(id) {
+  const a = MARC.get(String(id)); if (!a) return;
+  L.popup({ maxWidth: 290, offset: [0, -12], autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
+    .setLatLng([a.lat, a.lng]).setContent(marcPopup(a)).openOn(map);
+}
+// se dibujan en la misma capa «Árboles» (arbLayer) que los reportes por cuadra; el punto negro indica ubicación exacta
+function renderMarcados() {
+  if (!arbOn) return;
+  for (const a of marcVisibles().sort((x, y) => x.arbol - y.arbol)) {
+    L.marker([a.lat, a.lng], { zIndexOffset: a.arbol * 100 + 50, keyboard: true, title: "Árbol caído · " + ARB[a.arbol] + " (ubicación exacta)",
+      icon: L.divIcon({ className: "", html: `<div class="arb-m" style="border-color:${ARB_COL[a.arbol]};${marcState(a).k === "old" ? "opacity:.6" : ""}">${TREE_SVG}${a.arbol === 4 ? `<i class="bolt">${BOLT_SVG}</i>` : ""}<i class="ex"></i></div>`, iconSize: [30, 30], iconAnchor: [15, 15] }) })
+      .on("click", () => openMarcado(a.id)).addTo(arbLayer);
+  }
+}
+function addMarcado(a) { MARC.set(String(a.id), a); }
+function addMarcVoto(v) { const id = String(v.arbol_id); MARC_VOTOS.set(id, [...(MARC_VOTOS.get(id) || []), v]); }
+async function loadMarcados() {
+  if (!ARBOL_ON) return;
+  try { const { arboles, votos } = await store.loadMarcados(); MARC.clear(); MARC_VOTOS.clear(); arboles.forEach(addMarcado); votos.forEach(addMarcVoto); renderArboles(); renderArbRes(); }
+  catch (e) { console.error(e); } // sin el parche 6 en la base, simplemente no hay árboles marcados
+}
+async function votarMarcado(id, sigue) {
+  const voted = ls.get("sb_amvotes", {});
+  if (voted[id] && Date.now() - voted[id] < 600000) throw new Error("Ya confirmaste este árbol hace poco. ¡Gracias!");
+  const v = await store.insertMarcVoto({ arbol_id: isNaN(+id) ? id : +id, device_id: deviceId, sigue });
+  voted[id] = Date.now(); ls.set("sb_amvotes", voted);
+  addMarcVoto({ arbol_id: v.arbol_id, sigue: v.sigue, created_at: v.created_at }); renderArboles(); renderArbRes();
+}
+$("#map").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-amvote]"); if (!b) return;
+  const id = b.dataset.id, sigue = b.dataset.amvote === "1", msg = $("#amvmsg");
+  b.disabled = true; msg.textContent = "Enviando…";
+  try {
+    await votarMarcado(id, sigue);
+    if (sigue) { openMarcado(id); setTimeout(() => { const m = $("#amvmsg"); if (m) m.textContent = "¡Gracias por confirmar!"; }, 30); }
+    else { map.closePopup(); $("#liveTxt").textContent = "Gracias: lo sacamos del mapa."; setTimeout(renderLive, 4000); }
+  } catch (er) { msg.textContent = er.message || "No se pudo enviar."; b.disabled = false; }
+});
+// formulario
+const am = { lat: null, lng: null, arbol: null, foto: null, dup: null };
+const PICK_MARC = { sheet: "#sheetArbol", zoom: 18, done: (c) => { am.lat = c.lat; am.lng = c.lng; paintMarc(); } };
+function marcCercano(lat, lng) {
+  let best = null;
+  for (const a of marcVisibles()) { if (!marcReal(a)) continue; const d = distM([lat, lng], [a.lat, a.lng]); if (d <= 25 && (!best || d < best.d)) best = { a, d }; }
+  return best;
+}
+function paintMarc() {
+  $$("#amNivel button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.v === am.arbol));
+  $("#amCab").hidden = am.arbol !== 4;
+  if (am.lat == null) { $("#amLocTxt").textContent = "Marcá el lugar exacto del árbol"; $("#amLoc").style.outline = "none"; $("#amDup").hidden = true; return; }
+  const f = barrioAt(am.lat, am.lng);
+  $("#amLocTxt").innerHTML = (f ? "Barrio <b>" + esc(f.properties.nombre) + "</b>" : "Gran Asunción") + "<small>Ubicación exacta marcada. Podés ajustarla.</small>";
+  $("#amLoc").style.outline = "2px solid " + COL.ok;
+  const near = (am.dup = marcCercano(am.lat, am.lng));
+  $("#amDup").hidden = !near;
+  if (near) $("#amDup").innerHTML = `Ya hay un árbol marcado <b>${near.d < 3 ? "en el mismo lugar" : "a " + Math.round(near.d) + " m"}</b> (${esc(marcState(near.a).txt.toLowerCase())}). Si es el mismo, confirmalo en vez de cargarlo de nuevo.<button class="btn" id="amDupOk">Es el mismo: sigue ahí</button>`;
+}
+$("#amNivel").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; am.arbol = +b.dataset.v; paintMarc(); });
+function openMarcForm() {
+  $("#amForm").hidden = false; $("#amDone").hidden = true; $("#amErr").textContent = "";
+  paintMarc(); openSheet("#sheetArbol");
+}
+$("#openArbol").addEventListener("click", openMarcForm);
+$("#amOtro").addEventListener("click", openMarcForm);
+$("#amPick").addEventListener("click", () => {
+  const c = am.lat != null ? [am.lat, am.lng] : map.getZoom() >= 15 ? [map.getCenter().lat, map.getCenter().lng] : [null, null];
+  startPick(c[0], c[1], "Acercá el mapa y poné el pin justo sobre el árbol.", PICK_MARC);
+});
+$("#amGps").addEventListener("click", () => gpsPick($("#amGps"), PICK_MARC, "Ubicación encontrada"));
+$("#amDup").addEventListener("click", async (e) => {
+  const b = e.target.closest("#amDupOk"); if (!b || !am.dup) return;
+  b.disabled = true;
+  try { await votarMarcado(am.dup.a.id, true); $("#amDoneTxt").textContent = "Confirmaste que sigue ahí. ¡Gracias!"; marcDone(am.dup.a); }
+  catch (er) { $("#amErr").textContent = er.message || "No se pudo enviar."; b.disabled = false; }
+});
+function clearMarcFoto() { am.foto = null; $("#amFotoIn").value = ""; $("#amFotoPrev").hidden = true; $("#amFotoLbl").textContent = "Agregar foto (opcional)"; }
+if (FOTO_ON) {
+  $("#amFotoIn").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    $("#amFotoLbl").textContent = "Preparando foto…";
+    try { am.foto = await comprimirFoto(f); $("#amFotoImg").src = URL.createObjectURL(am.foto); $("#amFotoPrev").hidden = false; $("#amFotoLbl").textContent = "Cambiar foto"; }
+    catch (er) { console.error(er); clearMarcFoto(); $("#amErr").textContent = "No se pudo leer esa foto. Probá con otra."; }
+  });
+  $("#amFotoDel").addEventListener("click", clearMarcFoto);
+} else $("#amFotoBox").remove();
+function marcDone(a) {
+  const wa = marcWa(a);
+  $("#amWa").hidden = !wa; if (wa) $("#amWa").href = wa;
+  Object.assign(am, { lat: null, lng: null, arbol: null, dup: null }); if (FOTO_ON) clearMarcFoto(); paintMarc();
+  $("#amForm").hidden = true; $("#amDone").hidden = false;
+}
+$("#amSend").addEventListener("click", async () => {
+  const err = $("#amErr");
+  if (am.lat == null) return (err.textContent = "Marcá dónde está el árbol: usá el GPS o el mapa.");
+  if (am.arbol == null) return (err.textContent = "Contanos cómo está: en la vereda, ocupa un carril, corta el paso o está sobre cables.");
+  err.textContent = ""; const b = $("#amSend"); b.disabled = true;
+  const f = barrioAt(am.lat, am.lng);
+  const row = { device_id: deviceId, lat: Math.round(am.lat * 1e5) / 1e5, lng: Math.round(am.lng * 1e5) / 1e5, barrio_id: f ? f.properties.id : null, arbol: am.arbol };
+  try {
+    if (FOTO_ON && am.foto) { b.textContent = "Subiendo foto…"; try { row.foto = await subirFoto(am.foto); } catch (e) { console.error(e); } }
+    b.textContent = "Publicando…";
+    const saved = await store.insertMarcado(row);
+    const shown = { ...(saved || row), created_at: (saved && saved.created_at) || new Date().toISOString() }; delete shown.device_id;
+    if (saved) addMarcado(shown); else { addMarcado({ ...shown, id: "tmp" + Date.now() }); setTimeout(loadMarcados, 800); }
+    if (!arbOn) setArb(true); else { renderArboles(); renderArbRes(); }
+    $("#amDoneTxt").textContent = "Ya aparece en el mapa para todos, con su ubicación exacta." + (row.arbol === 4 ? " Recordá: no te acerques a los cables." : "");
+    marcDone(shown);
+  } catch (e) { err.textContent = e.message || "No se pudo publicar."; }
+  finally { b.disabled = false; b.textContent = "Publicar en el mapa"; }
+});
+if (!ARBOL_ON) $("#openArbol").remove();
+
 /* ---------- info útil ---------- */
 function renderInfo() {
   const tel = (n) => String(n).replace(/[^0-9+]/g, "");
@@ -1173,7 +1354,7 @@ function renderInfo() {
   }).join("")}</ul>`).join("");
   const tips = (C.CONSEJOS || []).length ? `<h3>Consejos durante el corte</h3><ul class="tips">${C.CONSEJOS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : "";
   const about = `<div class="about"><b>Iniciativa ciudadana independiente</b>, no oficial. Reportes anónimos de vecinos, sin verificar. Código y datos abiertos. <b>Emergencias: 911.</b> <a href="terminos.html" target="_blank" rel="noopener">Términos y privacidad</a>${REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""}.</div>`;
-  const arbol = C.ARBOLES_WA ? `<button class="btn arbol" id="arbolBtn"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 20v-6M11 14c-4 0-6-2.5-6-5.2C5 6 7.6 3 11 3s6 3 6 5.8C17 11.5 15 14 11 14z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>¿Árbol caído? Avisá a la Municipalidad<small>Marcás el lugar y se abre WhatsApp con la ubicación</small></span></button>` : "";
+  const arbol = ARBOL_ON || C.ARBOLES_WA ? `<button class="btn arbol" id="arbolBtn"><span aria-hidden="true" style="font-size:22px;line-height:1">🌳</span><span>¿Árbol caído? Marcalo en el mapa<small>Cualquiera que veas, con ubicación exacta${C.ARBOLES_WA ? ". Después podés avisar a la Municipalidad por WhatsApp" : ""}</small></span></button>` : "";
   $("#infoBody").innerHTML = about + arbol + groups + tips + `<p class="upd">Números verificados el 11/12/2026. Si algo cambió, avisá a quien administra este mapa.</p>`;
 }
 renderInfo();
@@ -1185,6 +1366,7 @@ const PICK_ARBOL = { sheet: "#sheetInfo", done: (c) => {
 } };
 $("#infoBody").addEventListener("click", (e) => {
   if (!e.target.closest("#arbolBtn")) return;
+  if (ARBOL_ON) return openMarcForm();
   const m = ls.get("sb_mine", null);
   startPick(m ? m.lat : null, m ? m.lng : null, "Mové el mapa hasta que el pin quede sobre el árbol caído y confirmá.", PICK_ARBOL);
 });
@@ -1263,7 +1445,15 @@ $("#open").addEventListener("click", async (e) => {
       const rows = arbolCells().sort((a, b) => b.max - a.max || b.n - a.n).map((c) => ({ urgencia: ARB[c.max].toLowerCase(), lat: c.lat, lng: c.lng,
         barrio: BY_ID[c.barrio_id] ? BY_ID[c.barrio_id].properties.nombre : "", vecinos_que_reportan: c.n,
         sobre_cables: c.lv[4], corta_el_paso: c.lv[3], ocupa_un_carril: c.lv[2], en_la_vereda: c.lv[1],
-        ultimo_reporte: localIso(c.last), google_maps: `https://maps.google.com/?q=${c.lat},${c.lng}`, fotos: c.fotos.map(fotoUrl).filter(Boolean).join(" ") }));
+        ultimo_reporte: localIso(c.last), google_maps: `https://maps.google.com/?q=${c.lat},${c.lng}`, fotos: c.fotos.map(fotoUrl).filter(Boolean).join(" "),
+        origen: "reporte de casa (cuadra, ~100 m)", estado: "" }));
+      for (const a of [...MARC.values()].filter(marcReal)) {
+        const st = marcState(a);
+        rows.push({ urgencia: ARB[a.arbol].toLowerCase(), lat: a.lat, lng: a.lng, barrio: BY_ID[a.barrio_id] ? BY_ID[a.barrio_id].properties.nombre : "", vecinos_que_reportan: 1 + st.si,
+          sobre_cables: +(a.arbol === 4), corta_el_paso: +(a.arbol === 3), ocupa_un_carril: +(a.arbol === 2), en_la_vereda: +(a.arbol === 1),
+          ultimo_reporte: localIso(st.last), google_maps: `https://maps.google.com/?q=${a.lat},${a.lng}`, fotos: a.foto ? fotoUrl(a.foto) : "",
+          origen: "marcado en la calle (exacto)", estado: { ok: "sigue ahí", old: "sin confirmar reciente", off: "retirado o sin confirmar" }[st.k] });
+      }
       save(`arboles-caidos-${perShort().replace(" ", "")}-${stamp()}.csv`, csv(toTable(rows)), "text/csv;charset=utf-8");
     } else if (k === "cambios-csv") {
       const lbl = { volvio: "volvió", se_corto: "se cortó", mejoro: "mejoró", empeoro: "empeoró" };
@@ -1335,7 +1525,10 @@ if (DEMO) {
       barrio_id: (barrioAt(lat, lng) || { properties: {} }).properties.id || null, created_at: iso(h) }));
     ls.set(Demo.pk, [...ls.get(Demo.pk, []).filter((p) => !String(p.id).startsWith("ej")), ...ej]);
     ls.set(Demo.vk, [...ls.get(Demo.vk, []), { punto_id: "ej0", device_id: "ejemplo-v1", activo: true, created_at: iso(0.3) }]);
-    loadPuntos(); loadStats();
+    const am = [[-25.2905, -57.6120, 4, 1], [-25.2990, -57.5985, 3, 5], [-25.3080, -57.6060, 2, 30], [-25.2830, -57.5890, 1, 3]]
+      .map(([lat, lng, arbol, h], i) => ({ id: "ej" + i, device_id: "ejemplo-a" + i, lat, lng, arbol, foto: null, barrio_id: (barrioAt(lat, lng) || { properties: {} }).properties.id || null, created_at: iso(h) }));
+    ls.set(Demo.mk, [...ls.get(Demo.mk, []).filter((a) => !String(a.id).startsWith("ej")), ...am]);
+    loadPuntos(); loadStats(); loadMarcados();
   });
   // solo en modo prueba: muestra el aviso de «cambios en tu zona» para verlo
   $("#demo").insertAdjacentHTML("beforeend", '<button id="demoNudge">Ver aviso</button>');
@@ -1355,7 +1548,7 @@ if (DEMO) {
     $("#nudgeNo").textContent = mine.luz ? "Se me cortó" : "No, sigo igual"; $("#nudgeNo").dataset.k = mine.luz ? "luz0" : "same";
     $("#nudgeMsg").textContent = ""; $("#nudge").classList.add("show");
   });
-  $("#demoClear").addEventListener("click", () => { CAMBIOS = []; ls.set(Demo.key, []); ls.set(Demo.pk, []); ls.set(Demo.vk, []); ls.set("sb_mine", null); reports.clear(); PUNTOS.clear(); VOTOS.clear(); render(); renderAyuda(); loadStats(); updateDock(); });
+  $("#demoClear").addEventListener("click", () => { CAMBIOS = []; ls.set(Demo.key, []); ls.set(Demo.pk, []); ls.set(Demo.vk, []); ls.set("sb_mine", null); ls.set(Demo.mk, []); ls.set(Demo.mvk, []); reports.clear(); PUNTOS.clear(); VOTOS.clear(); MARC.clear(); MARC_VOTOS.clear(); render(); renderAyuda(); loadStats(); updateDock(); });
 }
 
 /* ---------- arranque ---------- */
@@ -1382,22 +1575,22 @@ render();
 load().then(() => { if (!POLL) store.subscribe(); retryPending(); });
 setTimeout(() => { if (!DEMO && !lastLoad) { slowLoad = true; renderLive(); } }, 12000);
 if (POLL) setInterval(pollNuevos, Math.max(30, C.POLL_SEGUNDOS || 60) * 1000);
-loadPuntos(); loadStats();
+loadPuntos(); loadStats(); loadMarcados();
 // Ahorro de tráfico: con el canal en vivo funcionando, los datos llegan solos.
 // Solo se recarga todo si el canal se cortó (cada 3 min) o como control cada 20 min.
 let lastFull = Date.now();
 setInterval(() => {
   if (DEMO || document.visibilityState !== "visible") return;
   const age = Date.now() - lastFull;
-  if ((!live && !POLL && age > 3 * 60000) || age > 20 * 60000) { lastFull = Date.now(); load(); loadPuntos(); }
+  if ((!live && !POLL && age > 3 * 60000) || age > 20 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadMarcados(); }
 }, 60000);
 setInterval(() => { if (document.visibilityState === "visible") loadStats(); }, 5 * 60000);
-setInterval(() => { if (!DEMO && POLL && document.visibilityState === "visible") loadPuntos(); }, 5 * 60000);
+setInterval(() => { if (!DEMO && POLL && document.visibilityState === "visible") { loadPuntos(); loadMarcados(); } }, 5 * 60000);
 renderClock(); setInterval(renderClock, 60000); updateDock();
 // respaldo por si el canal en vivo se corta: recarga cada 2 minutos
 setInterval(renderLive, 60000);
 setInterval(() => { try { nudgeCheck(); } catch (e) {} }, 5 * 60000);
 document.addEventListener("visibilitychange", () => {
-  if (!DEMO && document.visibilityState === "visible" && Date.now() - lastFull > 10 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadStats(); }
+  if (!DEMO && document.visibilityState === "visible" && Date.now() - lastFull > 10 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadStats(); loadMarcados(); }
 });
 })();

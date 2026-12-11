@@ -23,7 +23,7 @@ Cada barrio se pinta como un semáforo:
 
 En **Barrios** vas a ver el resumen de la ciudad, la **evolución** hora por hora, los barrios más críticos y el **progreso**: cuántos vecinos avisaron que volvió la luz o el agua. Con **Compartir resumen** mandás las cifras del momento por WhatsApp.
 
-Si en tu cuadra hay un **árbol caído**, podés marcarlo en el mismo reporte. Y si tenés un local con luz, internet o agua para compartir, cargalo en **Ayuda → Quiero ayudar**.
+Si en tu cuadra hay un **árbol caído**, podés marcarlo en el mismo reporte. Y si ves uno en otro lado (en tu barrio o camino al trabajo), tocá **🌳** y poné el pin justo encima: se publica con la ubicación exacta para que otros lo esquiven y la cuadrilla lo encuentre. Y si tenés un local con luz, internet o agua para compartir, cargalo en **Ayuda → Quiero ayudar**.
 
 > ⚠️ **Esto no es un servicio de emergencias.** Reportar acá no avisa a nadie. Ante una emergencia, llamá al **911**. Para reclamos de luz, ANDE atiende en el **160**.
 

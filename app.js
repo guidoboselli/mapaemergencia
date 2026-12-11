@@ -99,13 +99,27 @@ const Demo = {
 };
 
 let sb = null;
+const RCOLS = "device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,nota,sin_luz_desde,recorte,created_at";
 const Supa = {
   async load() {
     const since = new Date(Date.now() - 24 * 3600e3).toISOString();
     const out = [];
     for (let from = 0; from < 50000; from += 1000) {
-      const { data, error } = await sb.from("ultimos").select("device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,nota,sin_luz_desde,recorte,created_at")
+      const { data, error } = await sb.from("ultimos").select(RCOLS)
         .gte("created_at", since).order("created_at", { ascending: false }).range(from, from + 999);
+      if (error) throw error;
+      out.push(...data);
+      if (data.length < 1000) break;
+    }
+    return out;
+  },
+  // Solo lo nuevo: los reportes posteriores a `iso`, del más viejo al más nuevo
+  // (en ese orden, lo que entra mientras se pagina va al final y no corre las páginas).
+  async since(iso) {
+    const out = [];
+    for (let from = 0; from < 50000; from += 1000) {
+      const { data, error } = await sb.from("reportes").select(RCOLS)
+        .gt("created_at", iso).order("created_at", { ascending: true }).range(from, from + 999);
       if (error) throw error;
       out.push(...data);
       if (data.length < 1000) break;
@@ -160,12 +174,16 @@ if (!DEMO) sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY
 /* ---------- estado de la vista ---------- */
 const view = { mode: "general", op: "", hours: 6, pts: true, sort: "crit", col: "" };
 let live = false, lastLoad = null;
+let pollOk = null; // última recarga: null = todavía no terminó ninguna, true = anduvo, false = falló
 function setStatus(on) { live = on; renderLive(); }
 let STATS = null;
 const fmt = (n) => Number(n || 0).toLocaleString("es-PY");
 function renderLive() {
   $("#liveDot").classList.toggle("on", live);
-  const pre = live ? (DEMO ? "Prueba" : "En vivo") : "Sin conexión en vivo";
+  // Sin el canal en vivo igual se actualiza solo; «Sin conexión» es solo si de verdad no hay red.
+  const pre = live ? (DEMO ? "Prueba" : "En vivo")
+    : !navigator.onLine || pollOk === false ? "Sin conexión"
+    : pollOk ? "Se actualiza cada 30 s" : "Cargando…";
   if (!STATS) { $("#liveTxt").textContent = pre; return; }
   $("#liveTxt").textContent = STATS.vecinos < 25
     ? pre + " · " + fmt(STATS.vecinos) + " vecinos reportaron. ¡Sumate!"
@@ -260,15 +278,16 @@ function popupHtml(f) {
     ${a.notes.slice(0, 3).map((r) => `<div class="note">${esc(r.nota)} <span style="color:#777">· ${ago(r.created_at)}</span></div>`).join("")}
   </div>`;
 }
-let popupFeat = null;
+let popupFeat = null, popup = null;
 function openPopup(f, latlng) {
-  popupFeat = f;
-  L.popup({ maxWidth: 280, autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
+  const p = L.popup({ maxWidth: 280, autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
     .setLatLng(latlng || layer.getLayers().find((l) => l.feature === f).getBounds().getCenter())
-    .setContent(popupHtml(f)).openOn(map);
+    .setContent(popupHtml(f));
+  p.openOn(map); // cierra el cartel anterior (y dispara su popupclose) antes de abrir este
+  popupFeat = f; popup = p;
 }
 map.on("popupopen", () => $("#legend").classList.add("hide"));
-map.on("popupclose", () => { popupFeat = null; $("#legend").classList.remove("hide"); });
+map.on("popupclose", (e) => { if (e.popup === popup) { popupFeat = null; popup = null; } $("#legend").classList.remove("hide"); });
 
 function renderMap() {
   layer.setStyle((f) => ({ fillColor: colorFor(value(AGG[f.properties.id])), fillOpacity: value(AGG[f.properties.id]) == null ? 0.25 : 0.62 }));
@@ -283,7 +302,8 @@ function renderMap() {
       L.circleMarker([r.lat + j * 0.0008, r.lng - j * 0.0008], { radius: 4, weight: 1, color: "#fff", fillColor: bad ? COL.bad : mid ? COL.mid : COL.ok, fillOpacity: 0.95, interactive: false }).addTo(ptsLayer);
     }
   }
-  if (popupFeat) map.closePopup();
+  // el cartel abierto se actualiza con los datos nuevos en vez de cerrarse
+  if (popup) { const h = popupHtml(popupFeat); if (h !== popup.getContent()) popup.setContent(h); }
 }
 function renderLegend() {
   const t = { general: "Estado general", luz: "Sin luz", agua: "Sin agua", senal: view.op ? "Problemas de señal " + view.op : "Problemas de señal" }[view.mode];
@@ -962,17 +982,52 @@ if (DEMO) {
 }
 
 /* ---------- arranque ---------- */
+// Marca para pedir solo lo nuevo: el created_at más reciente que devolvió una carga (completa o
+// incremental). Los reportes del canal en vivo no la mueven: así el respaldo recupera lo que el canal pierda.
+let cursor = null, lastFull = 0, lastOk = 0, busy = false;
+const MARGEN = 60000; // se vuelve a pedir el último minuto: un reporte puede guardarse con hora un poco anterior a otro ya visto
+const COMPLETA = 30 * 60000; // ver refresh()
+const newest = (rows, m) => rows.reduce((a, r) => (!a || new Date(r.created_at) > new Date(a) ? r.created_at : a), m);
 async function load() {
+  busy = true; lastFull = Date.now();
   try {
     const rows = await store.load();
-    if (!DEMO) reports.clear();
+    if (!DEMO) { reports.clear(); cursor = newest(rows, cursor); }
     rows.forEach(upsert);
-    lastLoad = Date.now();
+    lastLoad = lastOk = Date.now(); pollOk = true;
     render();
   } catch (e) {
-    console.error(e);
+    console.error(e); pollOk = false;
     $("#liveTxt").textContent = "No se pudieron cargar los reportes. Reintentando…";
-  }
+  } finally { busy = false; }
+}
+// Saca lo que tiene más de 24 h (lo mismo que deja afuera la vista `ultimos`), para que no crezca sin límite.
+function prune() {
+  const cut = Date.now() - 24 * 3600e3; let n = 0;
+  for (const [k, r] of reports) if (new Date(r.created_at).getTime() < cut) { reports.delete(k); n++; }
+  return n;
+}
+// Recarga: pide a `reportes` solo lo que entró desde la última vez. Se baja todo de nuevo (vista `ultimos`) solo si:
+// - no hay marca todavía (falló la carga inicial);
+// - pasaron más de 30 min sin una recarga buena (pestaña dormida o sin señal): ahí lo nuevo puede ser más que todo;
+// - cada 30 min, para que desaparezca lo que se borró a mano en Supabase (moderación), que lo incremental no ve.
+async function refresh() {
+  if (DEMO || busy) return;
+  const now = Date.now();
+  if (!cursor || now - lastOk > COMPLETA || now - lastFull > COMPLETA) { await load(); loadPuntos(); return; }
+  busy = true;
+  try {
+    const rows = await Supa.since(new Date(new Date(cursor).getTime() - MARGEN).toISOString());
+    let changed = prune() > 0;
+    for (const r of rows) {
+      const cur = reports.get(r.device_id);
+      if (!cur || new Date(r.created_at) > new Date(cur.created_at)) changed = true;
+      upsert(r);
+    }
+    cursor = newest(rows, cursor); lastOk = Date.now(); pollOk = true;
+    if (changed) scheduleRender(); else renderLive();
+  } catch (e) { console.error(e); pollOk = false; renderLive(); }
+  finally { busy = false; }
 }
 // nombres de barrios sobre el mapa (ayudan a ubicarse; se ven desde zoom 14)
 layer.eachLayer((l) => l.bindTooltip(l.feature.properties.nombre, { permanent: true, direction: "center", className: "blabel", interactive: false }));
@@ -983,19 +1038,22 @@ zoomCls();
 render();
 load().then(() => { store.subscribe(); retryPending(); });
 loadPuntos(); loadStats();
-// Ahorro de tráfico: con el canal en vivo funcionando, los datos llegan solos.
-// Solo se recarga todo si el canal se cortó (cada 3 min) o como control cada 20 min.
-let lastFull = Date.now();
+// Ahorro de tráfico: con el canal en vivo funcionando, los datos llegan solos y la recarga es solo
+// respaldo (cada 2 min). Sin canal en vivo (se llena el cupo de conexiones), recarga cada 30 s.
+// Las dos piden solo lo nuevo; ver refresh().
+let lastTry = Date.now();
 setInterval(() => {
-  if (DEMO || document.visibilityState !== "visible") return;
-  const age = Date.now() - lastFull;
-  if ((!live && age > 3 * 60000) || age > 20 * 60000) { lastFull = Date.now(); load(); loadPuntos(); }
-}, 60000);
+  if (DEMO || document.visibilityState !== "visible" || Date.now() - lastTry < (live ? 120000 : 30000)) return;
+  lastTry = Date.now(); refresh();
+}, 5000);
 setInterval(() => { if (document.visibilityState === "visible") loadStats(); }, 5 * 60000);
 renderClock(); setInterval(renderClock, 60000); updateDock();
-// respaldo por si el canal en vivo se corta: recarga cada 2 minutos
 setInterval(renderLive, 60000);
 document.addEventListener("visibilitychange", () => {
-  if (!DEMO && document.visibilityState === "visible" && Date.now() - lastFull > 10 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadStats(); }
+  if (DEMO || document.visibilityState !== "visible") return;
+  if (Date.now() - lastOk > 10 * 60000) loadStats();
+  if (Date.now() - lastTry > 30000) { lastTry = Date.now(); refresh(); }
 });
+addEventListener("online", () => { renderLive(); if (!DEMO) { lastTry = Date.now(); refresh(); } });
+addEventListener("offline", renderLive);
 })();

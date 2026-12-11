@@ -33,7 +33,7 @@ window.CONFIG = {
   SITIO_URL: "https://mapaemergencia.org",
   REPO_URL: "https://github.com/guidoboselli/mapaemergencia",
 
-  TEXTO_COMPARTIR: "Reportá si tenés luz, agua y señal en tu barrio. Mapa colaborativo de Asunción (iniciativa ciudadana):",
+  TEXTO_COMPARTIR: "Reportá si tenés luz, agua y señal en tu barrio. Mapa colaborativo de Asunción y Lambaré (iniciativa ciudadana):",
 
   // WhatsApp de la Municipalidad para árboles caídos (botón en Info: marca el lugar y abre WhatsApp con la ubicación)
   ARBOLES_WA: "595985853144",

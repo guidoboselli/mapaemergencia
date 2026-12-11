@@ -524,7 +524,7 @@ function paintForm() {
   if (form.lat != null) {
     $("#locTxt").innerHTML = form.barrio
       ? `Barrio <b>${esc(form.barrio.properties.nombre)}</b><small>Ubicación marcada. Podés cambiarla.</small>`
-      : `Fuera de Asunción (Gran Asunción)<small>Se muestra como punto, no suma a un barrio.</small>`;
+      : `Fuera de Asunción y Lambaré (Gran Asunción)<small>Se muestra como punto, no suma a un barrio.</small>`;
     $("#locBox").style.outline = "2px solid " + COL.ok;
   } else {
     $("#locTxt").innerHTML = "¿Dónde estás?<small>Necesitamos tu ubicación aproximada (se redondea a ~100 m)</small>";
@@ -997,7 +997,7 @@ function save(name, text, type) {
 const stamp = () => localIso(new Date().toISOString()).replace(/[: ]/g, "-").slice(0, 16);
 function reportRow(r) {
   const f = BY_ID[r.barrio_id];
-  return { fecha_hora: localIso(r.created_at), barrio_codigo: r.barrio_id || "", barrio: f ? f.properties.nombre : "Fuera de Asunción",
+  return { fecha_hora: localIso(r.created_at), barrio_codigo: r.barrio_id || "", barrio: f ? f.properties.nombre : "Fuera de Asunción y Lambaré",
     lat: r.lat, lng: r.lng, luz: yn(r.luz), situacion_luz: r.luz ? "con luz" : r.recorte ? "volvió y se cortó otra vez" : r.sin_luz_desde ? "sin luz desde el corte general" : "sin luz",
     horas_sin_luz: r.sin_luz_desde && !r.luz ? Math.max(0, Math.round((new Date(r.created_at) - new Date(r.sin_luz_desde)) / 3.6e6)) : "", agua: yn(r.agua), senal: LVL[lvl(r)], operadora: r.operadora || "", nota: r.nota || "", reportante: pseudo(r.device_id) };
 }
@@ -1027,7 +1027,7 @@ $("#open").addEventListener("click", async (e) => {
     } else if (k === "cambios-csv") {
       const lbl = { volvio: "volvió", se_corto: "se cortó", mejoro: "mejoró", empeoro: "empeoró" };
       const rows = [...CAMBIOS].sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).map((c) => ({ fecha_hora: localIso(c.created_at), barrio_codigo: c.barrio_id || "",
-        barrio: BY_ID[c.barrio_id] ? BY_ID[c.barrio_id].properties.nombre : "Fuera de Asunción", servicio: c.servicio === "senal" ? "señal" : c.servicio, cambio: lbl[c.cambio] || c.cambio }));
+        barrio: BY_ID[c.barrio_id] ? BY_ID[c.barrio_id].properties.nombre : "Fuera de Asunción y Lambaré", servicio: c.servicio === "senal" ? "señal" : c.servicio, cambio: lbl[c.cambio] || c.cambio }));
       save(`semaforo-cambios-24h-${stamp()}.csv`, csv(toTable(rows)), "text/csv;charset=utf-8");
     } else if (k.startsWith("puntos")) {
       const rows = [...PUNTOS.values()].map((p) => { const st = pState(p), f = BY_ID[p.barrio_id];

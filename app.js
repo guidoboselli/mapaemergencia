@@ -76,6 +76,27 @@ function upsert(r) {
   if (!cur || new Date(r.created_at) >= new Date(cur.created_at)) reports.set(r.device_id, r);
 }
 
+/* ---------- cambios de estado (progreso) ---------- */
+let CAMBIOS = []; // {created_at, barrio_id, servicio, cambio}
+function diffCambios(a, b) {
+  if (!a || !b || new Date(b.created_at) <= new Date(a.created_at)) return [];
+  const out = [], base = { created_at: b.created_at, barrio_id: b.barrio_id };
+  if (a.luz !== b.luz) out.push({ ...base, servicio: "luz", cambio: b.luz ? "volvio" : "se_corto" });
+  if (a.agua !== b.agua) out.push({ ...base, servicio: "agua", cambio: b.agua ? "volvio" : "se_corto" });
+  const la = lvl(a), lb = lvl(b);
+  if (la !== lb) out.push({ ...base, servicio: "senal", cambio: lb > la ? "mejoro" : "empeoro" });
+  return out;
+}
+function computeCambios(rows) {
+  const by = {};
+  for (const r of rows) (by[r.device_id] = by[r.device_id] || []).push(r);
+  const out = [];
+  for (const k in by) { const l = by[k].sort((x, y) => (x.created_at < y.created_at ? -1 : 1)); for (let i = 1; i < l.length; i++) out.push(...diffCambios(l[i - 1], l[i])); }
+  return out;
+}
+function trackChange(prev, next) { const d = diffCambios(prev, next); if (d.length) CAMBIOS.push(...d); }
+async function loadCambios() { try { CAMBIOS = (await store.loadCambios()) || []; renderList(); } catch (e) { console.error(e); } }
+
 const Demo = {
   key: "sb_demo_reports",
   all() { return ls.get(this.key, []); },
@@ -92,6 +113,7 @@ const Demo = {
   async loadPuntos() { return { puntos: ls.get(this.pk, []), votos: ls.get(this.vk, []) }; },
   async insertPunto(p) { const row = { ...p, id: Date.now(), created_at: new Date().toISOString() }; ls.set(this.pk, [...ls.get(this.pk, []), row]); return row; },
   async insertVoto(v) { const row = { ...v, id: Date.now(), created_at: new Date().toISOString() }; ls.set(this.vk, [...ls.get(this.vk, []), row]); return row; },
+  async loadCambios() { return computeCambios(this.all()); },
   async stats() {
     const all = this.all(), h = Date.now() - 3600e3;
     return { reportes: all.length, vecinos: new Set(all.map((r) => r.device_id)).size, ultima_hora: all.filter((r) => new Date(r.created_at) > h).length, puntos: ls.get(this.pk, []).length };
@@ -127,6 +149,7 @@ const Supa = {
     sb.channel("reportes-live")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "reportes" }, (p) => {
         if (STATS) { STATS.reportes++; STATS.ultima_hora++; if (!reports.has(p.new.device_id)) STATS.vecinos++; }
+        trackChange(reports.get(p.new.device_id), p.new);
         upsert(p.new); scheduleRender();
       })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "puntos" }, (p) => { if (!AYUDA_ON) return; addPunto(p.new); if (STATS) STATS.puntos++; renderAyuda(); })
@@ -152,7 +175,12 @@ const Supa = {
     if (error) throw new Error(/poco/i.test(error.message) ? "Ya confirmaste este punto hace poco." : "No se pudo enviar. Revisá tu conexión.");
     return { ...v, created_at: new Date().toISOString() };
   },
-  async stats() { const { data, error } = await sb.from("estadisticas").select("*").single(); if (error) throw error; return data; }
+  async stats() { const { data, error } = await sb.from("estadisticas").select("*").single(); if (error) throw error; return data; },
+  async loadCambios() {
+    const since = new Date(Date.now() - 24 * 3600e3).toISOString();
+    const { data, error } = await sb.from("cambios").select("created_at,barrio_id,servicio,cambio").gte("created_at", since).order("created_at", { ascending: false }).limit(20000);
+    if (error) throw error; return data;
+  }
 };
 const store = DEMO ? Demo : Supa;
 if (!DEMO) sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
@@ -165,7 +193,8 @@ let STATS = null;
 const fmt = (n) => Number(n || 0).toLocaleString("es-PY");
 function renderLive() {
   $("#liveDot").classList.toggle("on", live);
-  const pre = live ? (DEMO ? "Prueba" : "En vivo") : "Sin conexión en vivo";
+  // si el canal en vivo está lleno o caído pero los datos cargan, se actualiza cada pocos minutos
+  const pre = live ? (DEMO ? "Prueba" : "En vivo") : lastLoad ? "Se actualiza cada 3 min" : "Conectando…";
   if (!STATS) { $("#liveTxt").textContent = pre; return; }
   $("#liveTxt").textContent = STATS.vecinos < 25
     ? pre + " · " + fmt(STATS.vecinos) + " vecinos reportaron. ¡Sumate!"
@@ -252,7 +281,11 @@ function popupHtml(f) {
     rows.push(["Sin luz", a.luz0, a.n], ["Sin agua", a.agua0, a.n], ["Sin señal", a.sen0, a.n], ["Señal va y viene", a.sen1, a.n]);
   }
   const opRows = OPS.filter((o) => a.ops[o]).map((o) => { const l = a.ops[o].l; return `<tr><td>${opDot(o)}${esc(o)}</td><td>${l[2]} buena · ${l[1]} va y viene · ${l[0]} sin</td></tr>`; }).join("");
-  const hrow = (a.hmed != null ? `<tr><td>Sin luz desde el corte</td><td>${a.hrs.length} vecinos</td></tr>` : "") +
+  const cut = Date.now() - view.hours * 3600e3;
+  const cb = CAMBIOS.filter((c) => c.barrio_id === f.properties.id && c.servicio === "luz" && new Date(c.created_at).getTime() >= cut);
+  const v1 = cb.filter((c) => c.cambio === "volvio").length, v0 = cb.length - v1;
+  const crow = v1 || v0 ? `<tr><td>Cambios de luz (${view.hours} h)</td><td><span style="color:#1f9d55">▲ ${v1} volvió</span> · <span style="color:#d7263d">▼ ${v0} se cortó</span></td></tr>` : "";
+  const hrow = crow + (a.hmed != null ? `<tr><td>Sin luz desde el corte</td><td>${a.hrs.length} vecinos</td></tr>` : "") +
     (a.rec ? `<tr><td>Volvió y se cortó otra vez</td><td>${a.rec} vecino${a.rec > 1 ? "s" : ""}</td></tr>` : "");
   return `<div class="pp"><h3>${esc(f.properties.nombre)}</h3>
     <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : "Sin reportes en las últimas " + view.hours + " h"}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}</div>
@@ -307,7 +340,7 @@ function renderList() {
   const band = (v) => (v >= 0.6 ? "bad" : v >= 0.3 ? "mid" : "ok");
   const withData = ids.filter((id) => value(AGG[id]) != null && (!view.col || band(value(AGG[id])) === view.col)).sort(cmp);
   const red = ids.filter((id) => value(AGG[id]) != null && value(AGG[id]) >= 0.6).length;
-  renderCharts(all);
+  renderCharts(all); renderProgreso();
   const inAsu = all.filter((r) => BY_ID[r.barrio_id]);
   const sinLuz = inAsu.length ? inAsu.filter((r) => !r.luz).length / inAsu.length : null;
   $("#stats").innerHTML = `
@@ -354,6 +387,33 @@ function renderCharts(all) {
     (ops.length ? `<div class="opc"><b>Señal por operadora</b>${ops.map((x) => `<div class="opr"><span>${opDot(x.o)}${esc(x.o)}</span><span class="sb">${[[2, COL.ok], [1, COL.mid], [0, COL.bad]].map(([L, col]) => `<i style="width:${(x.l[L] / x.n) * 100}%;background:${col}"></i>`).join("")}</span><span>${x.n}</span></div>`).join("")}
       <small style="display:block;margin-top:6px;font-size:11.5px;color:var(--mut)"><i class="cd" style="background:${COL.ok}"></i>Buena <i class="cd" style="background:${COL.mid};margin-left:6px"></i>Va y viene <i class="cd" style="background:${COL.bad};margin-left:6px"></i>Sin señal · número = reportes</small></div>` : "");
 }
+function renderProgreso() {
+  const el = $("#prog"); if (!el) return;
+  const cut = Date.now() - view.hours * 3600e3;
+  const rec = CAMBIOS.filter((c) => new Date(c.created_at).getTime() >= cut);
+  const n = (sv, cb) => rec.filter((c) => c.servicio === sv && c.cambio === cb).length;
+  if (!rec.length) { el.innerHTML = `<b>Progreso · últimas ${view.hours} h</b><p class="pe">Todavía no hay cambios de estado. Aparecen cuando un vecino actualiza su reporte (por ejemplo, «volvió la luz»).</p>`; return; }
+  const H = 12, h0 = new Date(); h0.setMinutes(0, 0, 0);
+  const cols = [];
+  for (let i = H - 1; i >= 0; i--) {
+    const a = h0.getTime() - i * 3600e3, b = a + 3600e3;
+    const inH = CAMBIOS.filter((c) => { const t = new Date(c.created_at).getTime(); return c.servicio === "luz" && t >= a && t < b; });
+    cols.push({ h: new Date(a).getHours(), up: inH.filter((c) => c.cambio === "volvio").length, dn: inH.filter((c) => c.cambio === "se_corto").length });
+  }
+  const mx = Math.max(1, ...cols.map((c) => Math.max(c.up, c.dn)));
+  const bars = cols.map((c, i) => `<div class="pc" title="${c.h} h: ${c.up} volvió · ${c.dn} se cortó"><div class="pu"><i style="height:${(c.up / mx) * 100}%"></i></div><div class="pd"><i style="height:${(c.dn / mx) * 100}%"></i></div><span>${i % 3 === 2 || i === H - 1 ? c.h + "h" : ""}</span></div>`).join("");
+  const net = {};
+  for (const c of rec) if (c.servicio === "luz" && BY_ID[c.barrio_id]) net[c.barrio_id] = (net[c.barrio_id] || 0) + (c.cambio === "volvio" ? 1 : -1);
+  const top = Object.entries(net).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  el.innerHTML = `<b>Progreso · últimas ${view.hours} h</b>
+    <div class="pg"><div><span class="pl">Luz</span><span class="up">▲ ${fmt(n("luz", "volvio"))} volvió</span><span class="dn">▼ ${fmt(n("luz", "se_corto"))} se cortó</span></div>
+    <div><span class="pl">Agua</span><span class="up">▲ ${fmt(n("agua", "volvio"))} volvió</span><span class="dn">▼ ${fmt(n("agua", "se_corto"))} se cortó</span></div>
+    <div><span class="pl">Señal</span><span class="up">▲ ${fmt(n("senal", "mejoro"))} mejoró</span><span class="dn">▼ ${fmt(n("senal", "empeoro"))} empeoró</span></div></div>
+    <div class="pch" aria-label="Cambios de luz por hora, últimas 12 horas">${bars}</div>
+    <small class="pcl">Luz por hora (12 h): <i class="cd" style="background:#1f9d55"></i>volvió <i class="cd" style="background:#d7263d;margin-left:6px"></i>se cortó</small>
+    ${top.length ? `<div class="ptop">Barrios que más mejoran: ${top.map(([id, v]) => `<button data-id="${esc(id)}">${esc(BY_ID[id].properties.nombre)} <b>+${v}</b></button>`).join("")}</div>` : ""}`;
+}
+$("#prog").addEventListener("click", onPickBarrio);
 $("#sort").addEventListener("change", (e) => { view.sort = e.target.value; renderList(); });
 $("#colF").addEventListener("click", (e) => {
   const b = e.target.closest("[data-c]"); if (!b) return;
@@ -383,7 +443,8 @@ $("#q").addEventListener("input", renderList);
 
 let rt = null;
 function scheduleRender() { clearTimeout(rt); rt = setTimeout(render, 250); }
-function render() { AGG = aggregate(); renderMap(); renderLegend(); renderList(); renderLive(); }
+function render() { AGG = aggregate(); renderMap(); renderLegend(); renderList(); renderLive(); clearTimeout(nudgeT); nudgeT = setTimeout(() => { try { nudgeCheck(); } catch (e) {} }, 4000); }
+let nudgeT = null;
 
 /* ---------- filtros ---------- */
 $("#ops").innerHTML = ['<button class="chip sm" data-op="" aria-pressed="true">Todas</button>', ...OPS.map((o) => `<button class="chip sm" data-op="${esc(o)}" aria-pressed="false">${opDot(o)}${esc(o)}</button>`)].join("");
@@ -567,6 +628,7 @@ $("#sendBtn").addEventListener("click", async () => {
 const GAP = 62000;
 function applyLocal(row) {
   const local = { ...row, created_at: new Date().toISOString() };
+  trackChange(reports.get(deviceId), local);
   ls.set("sb_mine", local); upsert(local); render();
 }
 async function submit(row) {
@@ -575,6 +637,7 @@ async function submit(row) {
   try {
     const saved = await store.insert(row);
     ls.set("sb_last", Date.now()); ls.set("sb_pending", null);
+    trackChange(reports.get(deviceId), saved);
     ls.set("sb_mine", saved); upsert(saved); render(); loadStats();
     return "sent";
   } catch (e) {
@@ -625,10 +688,8 @@ function renderQuick(mine) {
   ];
   $("#qg").innerHTML = btns.map(([k, t, c]) => `<button class="${c}" data-k="${k}">${t}</button>`).join("");
 }
-$("#qg").addEventListener("click", async (e) => {
-  const b = e.target.closest("button[data-k]"); if (!b) return;
-  const mine = ls.get("sb_mine", null); if (!mine) return;
-  const k = b.dataset.k;
+function quickRow(k) {
+  const mine = ls.get("sb_mine", null); if (!mine) return null;
   const row = { device_id: deviceId, lat: mine.lat, lng: mine.lng, barrio_id: mine.barrio_id, luz: mine.luz, agua: mine.agua,
     senal_nivel: lvl(mine), operadora: mine.operadora, nota: null, sin_luz_desde: mine.luz ? null : mine.sin_luz_desde || null, recorte: !mine.luz && !!mine.recorte };
   if (k === "luz1") { row.luz = true; row.sin_luz_desde = null; row.recorte = false; }
@@ -637,14 +698,65 @@ $("#qg").addEventListener("click", async (e) => {
   if (k === "agua0") row.agua = false;
   if (k.startsWith("sen")) row.senal_nivel = +k.slice(3);
   row.senal = row.senal_nivel > 0;
+  return row;
+}
+const QLABEL = { luz1: "Volvió la luz", luz0: "Se cortó la luz", agua1: "Volvió el agua", agua0: "Se cortó el agua", sen2: "Volvió la señal", sen1: "La señal va y viene", sen0: "Sin señal", same: "Sigo igual" };
+async function quickSend(k) {
+  const row = quickRow(k); if (!row) return "no";
+  const st = await submit(row);
+  renderQuick(ls.get("sb_mine", null)); updateDock();
+  const m = ls.get("sb_mine", null); if (m) { form.luz = m.luz; form.agua = m.agua; form.nivel = lvl(m); paintForm(); }
+  return st;
+}
+const stMsg = (st, k) => (st === "sent" ? "¡Listo! " + QLABEL[k] + "." : st === "wait" ? "Anotado. Se envía en menos de un minuto." : "Sin conexión: guardado, se envía cuando vuelva la señal.");
+$("#qg").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-k]"); if (!b) return;
+  const k = b.dataset.k;
   $$("#qg button").forEach((x) => (x.disabled = true));
   $("#qmsg").textContent = "Enviando…";
-  try {
-    const st = await submit(row);
-    $("#qmsg").textContent = st === "sent" ? "¡Listo! " + b.textContent + "." : st === "wait" ? "Anotado. Se envía en menos de un minuto." : "Sin conexión: guardado, se envía cuando vuelva la señal.";
-  } catch (er) { $("#qmsg").textContent = er.message || "No se pudo enviar."; }
-  renderQuick(ls.get("sb_mine", null)); updateDock();
-  setTimeout(() => { const m = ls.get("sb_mine", null); if (m) { form.luz = m.luz; form.agua = m.agua; form.nivel = lvl(m); paintForm(); } }, 0);
+  try { const st = await quickSend(k); $("#qmsg").textContent = stMsg(st, k); }
+  catch (er) { $("#qmsg").textContent = er.message || "No se pudo enviar."; renderQuick(ls.get("sb_mine", null)); }
+});
+
+/* ---------- aviso: «¿cambió algo en tu zona?» ---------- */
+// Se muestra si vecinos de tu barrio reportan algo distinto a tu último estado, o si tu reporte tiene más de 4 h.
+let nudgeShownFor = "";
+function nudgeCheck() {
+  const mine = ls.get("sb_mine", null);
+  if (!mine || picking || $(".sheet.show")) return;
+  if (Date.now() - ls.get("sb_nudge_off", 0) < 45 * 60000) return; // descartado hace poco
+  const f = mine.barrio_id && BY_ID[mine.barrio_id];
+  const since = Math.max(new Date(mine.created_at).getTime(), Date.now() - 2 * 3600e3);
+  const nb = f ? [...reports.values()].filter((r) => r.barrio_id === mine.barrio_id && r.device_id !== deviceId && new Date(r.created_at).getTime() > since) : [];
+  const share = (fn) => (nb.length ? nb.filter(fn).length / nb.length : 0), cnt = (fn) => nb.filter(fn).length;
+  const zona = f ? "en " + f.properties.nombre : "cerca tuyo";
+  let n = null;
+  if (!mine.luz && cnt((r) => r.luz) >= 2 && share((r) => r.luz) >= 0.4)
+    n = { id: "luz1", t: `Vecinos ${zona} avisan que volvió la luz. ¿A vos también?`, yes: ["luz1", "Sí, volvió"], no: ["same", "No, sigo igual"] };
+  else if (mine.luz && cnt((r) => !r.luz) >= 2 && share((r) => !r.luz) >= 0.5)
+    n = { id: "luz0", t: `Vecinos ${zona} reportan cortes de luz. ¿Vos seguís con luz?`, yes: ["same", "Sí, tengo luz"], no: ["luz0", "Se me cortó"] };
+  else if (!mine.agua && cnt((r) => r.agua) >= 2 && share((r) => r.agua) >= 0.4)
+    n = { id: "agua1", t: `Vecinos ${zona} avisan que volvió el agua. ¿A vos también?`, yes: ["agua1", "Sí, volvió"], no: ["same", "No, sigo igual"] };
+  else if (hoursSince(mine.created_at) >= 4)
+    n = { id: "old", t: `Tu último reporte fue ${ago(mine.created_at)}. ¿Cambió algo?`, yes: ["same", "Sigo igual"], no: ["open", "Sí, actualizar"] };
+  if (!n || nudgeShownFor === n.id + mine.created_at) return;
+  nudgeShownFor = n.id + mine.created_at;
+  $("#nudgeTxt").textContent = n.t;
+  $("#nudgeYes").textContent = n.yes[1]; $("#nudgeYes").dataset.k = n.yes[0];
+  $("#nudgeNo").textContent = n.no[1]; $("#nudgeNo").dataset.k = n.no[0];
+  $("#nudgeMsg").textContent = "";
+  $("#nudge").classList.add("show");
+}
+function nudgeClose(off) { $("#nudge").classList.remove("show"); if (off) ls.set("sb_nudge_off", Date.now()); }
+$("#nudgeX").addEventListener("click", () => nudgeClose(true));
+$("#nudge").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-k]"); if (!b) return;
+  const k = b.dataset.k;
+  if (k === "open") { nudgeClose(false); resetForm(); openSheet("#sheetReport"); return; }
+  $$("#nudge button[data-k]").forEach((x) => (x.disabled = true));
+  try { const st = await quickSend(k); $("#nudgeMsg").textContent = stMsg(st, k); setTimeout(() => nudgeClose(false), 2200); }
+  catch (er) { $("#nudgeMsg").textContent = er.message || "No se pudo enviar."; }
+  finally { $$("#nudge button[data-k]").forEach((x) => (x.disabled = false)); }
 });
 function updateDock() {
   const mine = ls.get("sb_mine", null);
@@ -826,9 +938,21 @@ function renderInfo() {
   }).join("")}</ul>`).join("");
   const tips = (C.CONSEJOS || []).length ? `<h3>Consejos durante el corte</h3><ul class="tips">${C.CONSEJOS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : "";
   const about = `<div class="about"><b>Iniciativa ciudadana independiente.</b> Este mapa no es un sitio oficial del gobierno, la Municipalidad, ANDE ni ESSAP. Lo arman vecinos voluntarios con reportes anónimos de la gente; los datos son abiertos para que cualquiera, incluidas las autoridades, pueda usarlos.${REPO ? ` <a href="${esc(REPO)}" target="_blank" rel="noopener">Ver el código abierto en GitHub</a>.` : ""}</div>`;
-  $("#infoBody").innerHTML = about + groups + tips + `<p class="upd">Números verificados el 11/12/2026. Si algo cambió, avisá a quien administra este mapa.</p>`;
+  const arbol = C.ARBOLES_WA ? `<button class="btn arbol" id="arbolBtn"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 20v-6M11 14c-4 0-6-2.5-6-5.2C5 6 7.6 3 11 3s6 3 6 5.8C17 11.5 15 14 11 14z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>¿Árbol caído? Avisá a la Municipalidad<small>Marcás el lugar y se abre WhatsApp con la ubicación</small></span></button>` : "";
+  $("#infoBody").innerHTML = about + arbol + groups + tips + `<p class="upd">Números verificados el 11/12/2026. Si algo cambió, avisá a quien administra este mapa.</p>`;
 }
 renderInfo();
+const PICK_ARBOL = { sheet: "#sheetInfo", done: (c) => {
+  const f = barrioAt(c.lat, c.lng);
+  const txt = `Hola, quiero reportar un árbol caído${f ? " en el barrio " + f.properties.nombre : ""}. Ubicación: https://maps.google.com/?q=${c.lat.toFixed(5)},${c.lng.toFixed(5)} (enviado desde mapaemergencia.org)`;
+  const url = "https://wa.me/" + String(C.ARBOLES_WA).replace(/\D/g, "") + "?text=" + encodeURIComponent(txt);
+  const w = window.open(url, "_blank", "noopener"); if (!w) location.href = url;
+} };
+$("#infoBody").addEventListener("click", (e) => {
+  if (!e.target.closest("#arbolBtn")) return;
+  const m = ls.get("sb_mine", null);
+  startPick(m ? m.lat : null, m ? m.lng : null, "Mové el mapa hasta que el pin quede sobre el árbol caído y confirmá.", PICK_ARBOL);
+});
 $("#openInfo").addEventListener("click", () => openSheet("#sheetInfo"));
 
 /* ---------- contador del corte ---------- */
@@ -900,6 +1024,11 @@ $("#open").addEventListener("click", async (e) => {
       AGG = aggregate();
       const fc = { type: "FeatureCollection", features: FEATS.map((f) => ({ type: "Feature", properties: barrioRow(f), geometry: f.geometry })) };
       save(`semaforo-barrios-${view.hours}h-${stamp()}.geojson`, JSON.stringify(fc), "application/geo+json");
+    } else if (k === "cambios-csv") {
+      const lbl = { volvio: "volvió", se_corto: "se cortó", mejoro: "mejoró", empeoro: "empeoró" };
+      const rows = [...CAMBIOS].sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).map((c) => ({ fecha_hora: localIso(c.created_at), barrio_codigo: c.barrio_id || "",
+        barrio: BY_ID[c.barrio_id] ? BY_ID[c.barrio_id].properties.nombre : "Fuera de Asunción", servicio: c.servicio === "senal" ? "señal" : c.servicio, cambio: lbl[c.cambio] || c.cambio }));
+      save(`semaforo-cambios-24h-${stamp()}.csv`, csv(toTable(rows)), "text/csv;charset=utf-8");
     } else if (k.startsWith("puntos")) {
       const rows = [...PUNTOS.values()].map((p) => { const st = pState(p), f = BY_ID[p.barrio_id];
         return { id: p.id, nombre: p.nombre, ofrece: (p.tipos || []).map((x) => (TK[x] || TK.otro).t).join(", "), detalle: p.detalle || "", contacto: p.contacto || "",
@@ -945,7 +1074,15 @@ if (DEMO) {
           created_at: new Date(Date.now() - Math.random() * 5 * 3600e3).toISOString() });
       }
     }
-    ls.set(Demo.key, list); reports.clear(); list.forEach(upsert); render();
+    const hist = [];
+    for (const r of list.filter((x) => String(x.device_id).startsWith("ejemplo-")).slice(0, 220)) {
+      if (Math.random() < 0.55) {
+        const t0 = new Date(r.created_at).getTime(), back = (1 + Math.random() * 10) * 3600e3;
+        hist.push({ ...r, luz: !r.luz, created_at: new Date(t0 - back).toISOString() });
+      }
+    }
+    list.push(...hist);
+    ls.set(Demo.key, list); reports.clear(); list.forEach(upsert); render(); loadCambios();
     const now = Date.now(), iso = (h) => new Date(now - h * 3.6e6).toISOString();
     const ej = [
       ["Ejemplo · Bar de la esquina", ["internet", "carga"], "Starlink gratis, pedí la clave en caja.", -25.2865, -57.6105, 1, true],
@@ -958,7 +1095,25 @@ if (DEMO) {
     ls.set(Demo.vk, [...ls.get(Demo.vk, []), { punto_id: "ej0", device_id: "ejemplo-v1", activo: true, created_at: iso(0.3) }]);
     loadPuntos(); loadStats();
   });
-  $("#demoClear").addEventListener("click", () => { ls.set(Demo.key, []); ls.set(Demo.pk, []); ls.set(Demo.vk, []); ls.set("sb_mine", null); reports.clear(); PUNTOS.clear(); VOTOS.clear(); render(); renderAyuda(); loadStats(); updateDock(); });
+  // solo en modo prueba: muestra el aviso de «cambios en tu zona» para verlo
+  $("#demo").insertAdjacentHTML("beforeend", '<button id="demoNudge">Ver aviso</button>');
+  $("#demoNudge").addEventListener("click", () => {
+    let mine = ls.get("sb_mine", null);
+    if (!mine) {
+      const f = FEATS.find((x) => x.properties.nombre === "Sajonia") || FEATS[0];
+      const c = map.getCenter(), ring = (f.geometry.type === "Polygon" ? f.geometry.coordinates : f.geometry.coordinates[0])[0];
+      mine = { device_id: deviceId, lat: ring[0][1], lng: ring[0][0], barrio_id: f.properties.id, luz: false, agua: true, senal: true, senal_nivel: 2,
+        operadora: OPS[0], nota: null, sin_luz_desde: CORTE ? CORTE.toISOString() : null, recorte: false, created_at: new Date(Date.now() - 3600e3).toISOString() };
+      ls.set("sb_mine", mine); upsert(mine); render(); updateDock();
+    }
+    const f = BY_ID[mine.barrio_id], zona = f ? "en " + f.properties.nombre : "cerca tuyo";
+    closeSheets();
+    $("#nudgeTxt").textContent = mine.luz ? `Vecinos ${zona} reportan cortes de luz. ¿Vos seguís con luz?` : `Vecinos ${zona} avisan que volvió la luz. ¿A vos también?`;
+    $("#nudgeYes").textContent = mine.luz ? "Sí, tengo luz" : "Sí, volvió"; $("#nudgeYes").dataset.k = mine.luz ? "same" : "luz1";
+    $("#nudgeNo").textContent = mine.luz ? "Se me cortó" : "No, sigo igual"; $("#nudgeNo").dataset.k = mine.luz ? "luz0" : "same";
+    $("#nudgeMsg").textContent = ""; $("#nudge").classList.add("show");
+  });
+  $("#demoClear").addEventListener("click", () => { CAMBIOS = []; ls.set(Demo.key, []); ls.set(Demo.pk, []); ls.set(Demo.vk, []); ls.set("sb_mine", null); reports.clear(); PUNTOS.clear(); VOTOS.clear(); render(); renderAyuda(); loadStats(); updateDock(); });
 }
 
 /* ---------- arranque ---------- */
@@ -982,20 +1137,21 @@ map.fitBounds(layer.getBounds(), { paddingTopLeft: [8, layout() + 8], paddingBot
 zoomCls();
 render();
 load().then(() => { store.subscribe(); retryPending(); });
-loadPuntos(); loadStats();
+loadPuntos(); loadStats(); loadCambios();
 // Ahorro de tráfico: con el canal en vivo funcionando, los datos llegan solos.
 // Solo se recarga todo si el canal se cortó (cada 3 min) o como control cada 20 min.
 let lastFull = Date.now();
 setInterval(() => {
   if (DEMO || document.visibilityState !== "visible") return;
   const age = Date.now() - lastFull;
-  if ((!live && age > 3 * 60000) || age > 20 * 60000) { lastFull = Date.now(); load(); loadPuntos(); }
+  if ((!live && age > 3 * 60000) || age > 20 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadCambios(); }
 }, 60000);
 setInterval(() => { if (document.visibilityState === "visible") loadStats(); }, 5 * 60000);
 renderClock(); setInterval(renderClock, 60000); updateDock();
 // respaldo por si el canal en vivo se corta: recarga cada 2 minutos
 setInterval(renderLive, 60000);
+setInterval(() => { try { nudgeCheck(); } catch (e) {} }, 5 * 60000);
 document.addEventListener("visibilitychange", () => {
-  if (!DEMO && document.visibilityState === "visible" && Date.now() - lastFull > 10 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadStats(); }
+  if (!DEMO && document.visibilityState === "visible" && Date.now() - lastFull > 10 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadStats(); loadCambios(); }
 });
 })();

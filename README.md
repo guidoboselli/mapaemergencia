@@ -18,6 +18,9 @@ Los datos son abiertos y se pueden descargar.
 
 - **Reporte en un minuto:** ubicación (GPS o tocando el mapa), luz, desde cuándo sin luz, agua, señal (buena / va y viene / sin señal), operadora y un comentario opcional.
 - **Actualización rápida:** con un toque se avisa "volvió la luz", "se cortó el agua", "volvió la señal" o "sigo igual". Cuenta solo el último estado de cada vecino.
+- **Aviso "¿cambió algo en tu zona?":** si los vecinos de tu barrio reportan algo distinto a tu último estado (por ejemplo, que volvió la luz), o si tu reporte tiene más de 4 h, aparece un aviso para actualizar con un toque.
+- **Progreso en tiempo real:** compara cada reporte con el anterior del mismo vecino y cuenta cuántos avisaron que volvió (o se cortó) la luz, el agua o la señal. En Resumen se ve un gráfico por hora y los barrios que más mejoran; también se descarga en CSV y se consulta por API (`/rest/v1/cambios`).
+- **Árboles caídos:** botón en Info que marca el lugar exacto y abre el WhatsApp oficial de la Municipalidad con la ubicación.
 - **Funciona con señal intermitente:** si no hay conexión, el reporte se guarda en el teléfono y se envía solo cuando vuelve la señal.
 - **Semáforo por barrio:** estado general o un servicio a la vez, con filtro por operadora y cuántos siguen sin luz desde el corte general o tuvieron cortes de nuevo.
 - **Contador:** horas desde el inicio del corte general (se configura en `config.js`).
@@ -80,6 +83,7 @@ Los CSV usan `;` y UTF-8, así que se abren directo en Excel en español.
 GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/reportes?select=*&order=created_at.desc
 GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/puntos?select=*
 GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/estadisticas
+GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/cambios?select=*
 Header: apikey: (la clave SUPABASE_ANON_KEY que está en config.js; es pública)
 ```
 
@@ -115,6 +119,7 @@ No se pregunta por 3G/4G ni por barritas, porque la gente no lo sabe con certeza
 - No se piden nombre ni teléfono, y la ubicación se guarda redondeada.
 - Cada dispositivo puede reportar como máximo 1 vez por minuto (la app encola los toques rápidos y los manda juntos).
 - La hora la pone el servidor.
+- Freno general: si entran más de 400 reportes en un minuto (por ejemplo, un ataque con un script), los nuevos se rechazan hasta que baje. Para instalaciones existentes: correr `supabase-parche-1.sql` y `supabase-parche-2.sql` (vista de cambios de estado).
 - Los comentarios tienen un máximo de 140 caracteres y se muestran escapados (no se puede inyectar código).
 - **Moderación:** si alguien carga basura, borrala en Supabase → Table Editor → `reportes`.
 

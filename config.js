@@ -35,6 +35,9 @@ window.CONFIG = {
 
   TEXTO_COMPARTIR: "Reportá si tenés luz, agua y señal en tu barrio. Mapa colaborativo de Asunción (iniciativa ciudadana):",
 
+  // WhatsApp de la Municipalidad para árboles caídos (botón en Info: marca el lugar y abre WhatsApp con la ubicación)
+  ARBOLES_WA: "595985853144",
+
   // Info útil — editá libremente. tel: número para llamar · wa: número de WhatsApp · url: enlace
   // Números de la Municipalidad confirmados como oficiales el 11/12/2026. Revisá y actualizá a medida que las autoridades informen.
   INFO: [
@@ -51,7 +54,6 @@ window.CONFIG = {
       { nombre: "Reclamos por app o portal web", url: "https://www.essap.com.py", detalle: "essap.com.py" }
     ]},
     { titulo: "Municipalidad de Asunción", items: [
-      { nombre: "Árboles caídos", wa: "595985853144", detalle: "0985 853 144 · WhatsApp exclusivo para reportar árboles caídos" },
       { nombre: "Atención ciudadana", wa: "595216273512", detalle: "WhatsApp 021 627 3512" },
       { nombre: "Atención ciudadana (llamadas)", tel: "0216273211", detalle: "021 627 3211" },
       { nombre: "Atención ciudadana (llamadas)", tel: "0216273510", detalle: "021 627 3510" }

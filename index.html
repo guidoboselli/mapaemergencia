@@ -153,6 +153,21 @@ button{cursor:pointer}
   <button class="btn ghost" id="openAyuda"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17s-7-4.3-7-9.2A3.8 3.8 0 0 1 10 5.6a3.8 3.8 0 0 1 7 2.2C17 12.7 10 17 10 17z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Ayuda</button>
   <button class="btn primary" id="openReport"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s-6-6.2-6-10.2a6 6 0 0 1 12 0C16 11.8 10 18 10 18z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="8" r="2.2" fill="currentColor"/></svg>Reportar mi situación</button>
 </div>
+<div class="nudge" id="nudge" role="status" aria-live="polite">
+  <button class="nx" id="nudgeX" aria-label="Cerrar aviso">×</button>
+  <p id="nudgeTxt"></p>
+  <div class="nb"><button class="btn primary" id="nudgeYes"></button><button class="btn ghost" id="nudgeNo"></button></div>
+  <div class="nm" id="nudgeMsg"></div>
+</div>
+<style>
+.nudge{position:fixed;z-index:1050;left:10px;right:10px;bottom:calc(76px + var(--safe-b));background:var(--bg);border-radius:16px;padding:14px 14px 12px;box-shadow:0 8px 28px #0005;border:1px solid var(--line);transform:translateY(140%);opacity:0;transition:transform .3s ease,opacity .3s;pointer-events:none}
+.nudge.show{transform:none;opacity:1;pointer-events:auto}
+.nudge p{margin:0 34px 10px 0;font-size:16px;font-weight:600;line-height:1.35}
+.nb{display:grid;grid-template-columns:1fr 1fr;gap:8px}.nb .btn{min-height:46px;font-size:15px}
+.nx{position:absolute;top:6px;right:6px;width:40px;height:40px;border:0;background:none;font-size:22px;color:var(--mut)}
+.nm{font-size:13.5px;color:var(--mut);margin-top:6px;min-height:0}
+@media (min-width:900px){.nudge{left:auto;right:12px;width:400px}}
+</style>
 <div class="scrim" id="scrim"></div>
 
 <style>
@@ -250,6 +265,21 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .opr .sb{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line)}
 .opr .sb i{display:block;height:100%}
 .opr span:last-child{text-align:right;color:var(--mut);font-variant-numeric:tabular-nums}
+.prog{background:var(--bg2);border-radius:12px;padding:12px;margin-bottom:6px}
+.prog>b{font-size:15px}.pe{margin:6px 0 0;font-size:13.5px;color:var(--mut)}
+.pg{display:grid;gap:4px;margin:8px 0 10px;font-size:14px}
+.pg>div{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,1fr);gap:6px;align-items:center}
+.pl{font-weight:650}.up{color:#1f9d55;font-weight:650;white-space:nowrap}.dn{color:#d7263d;white-space:nowrap}
+.pch{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px;height:96px}
+.pc{display:grid;grid-template-rows:1fr 1fr 14px;min-width:0}
+.pu,.pd{position:relative}.pu{border-bottom:1px solid var(--line)}
+.pu i,.pd i{position:absolute;left:12%;right:12%;display:block;border-radius:2px}
+.pu i{bottom:0;background:#1f9d55}.pd i{top:0;background:#d7263d}
+.pc span{font-size:10px;color:var(--mut);text-align:center;line-height:14px;white-space:nowrap}
+.pcl{display:block;margin-top:4px;font-size:11.5px;color:var(--mut)}
+.ptop{margin-top:10px;font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ptop button{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:5px 10px;font-size:13px;min-height:34px}
+.ptop b{color:#1f9d55}
 .lh{margin:14px 0 6px;font-size:17px}
 .ctl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .ctl select{border:1px solid var(--line);border-radius:12px;padding:0 10px;background:var(--bg);font-size:15px;min-height:46px;margin-bottom:8px}
@@ -270,6 +300,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <div class="stats" id="stats"></div>
   <p id="statsAll" style="margin:-4px 0 12px;font-size:13px;color:var(--mut)"></p>
   <div class="charts" id="charts"></div>
+  <div class="prog" id="prog"></div>
   <h3 class="lh">Barrios</h3>
   <div class="ctl"><input class="search" id="q" type="search" placeholder="Buscar barrio…" aria-label="Buscar barrio" autocomplete="off">
     <select id="sort" aria-label="Ordenar barrios"><option value="crit">Más críticos</option><option value="ok">Menos críticos</option><option value="n">Más reportes</option><option value="az">A–Z</option></select></div>
@@ -285,6 +316,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
       <button class="btn ghost" data-dl="barrios-geojson">Barrios con estado <small>GeoJSON · para QGIS</small></button>
       <button class="btn ghost" data-dl="reportes-csv">Todos los reportes <small>CSV · historial completo</small></button>
       <button class="btn ghost" data-dl="reportes-geojson">Todos los reportes <small>GeoJSON · historial completo</small></button>
+      <button class="btn ghost" data-dl="cambios-csv">Cambios de estado <small>CSV · últimas 24 h</small></button>
       <button class="btn ghost" data-dl="puntos-csv">Puntos de ayuda <small>CSV · con estado actual</small></button>
       <button class="btn ghost" data-dl="puntos-geojson">Puntos de ayuda <small>GeoJSON · para QGIS</small></button>
     </div>
@@ -305,6 +337,8 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 <style>
 .about{background:var(--bg2);border-radius:12px;padding:12px;font-size:14px;line-height:1.5;margin:2px 0 6px}
 .ig .about a{display:inline;background:none;color:var(--acc);padding:0;min-height:0;min-width:0;font-weight:650;text-decoration:underline;white-space:normal}
+.arbol{width:100%;justify-content:flex-start;text-align:left;background:#e8f5ec;color:#14532d;border:1px solid #b7e1c4;margin:4px 0 4px;padding:10px 12px;min-height:58px}
+.arbol span{display:flex;flex-direction:column;font-size:15px}.arbol small{font-weight:400;font-size:12.5px;color:#3f6b4f}
 .ig h3{font-size:14px;color:var(--mut);margin:16px 0 6px;font-weight:650}
 .ig ul{list-style:none;margin:0;padding:0}
 .ig li{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}

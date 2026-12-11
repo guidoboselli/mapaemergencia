@@ -30,6 +30,9 @@ create index if not exists reportes_device_idx  on public.reportes (device_id, c
 create or replace function public.reportes_antes_de_insertar()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  if (select count(*) from public.reportes where created_at > now() - interval '1 minute') > 400 then
+    raise exception 'Demasiados reportes en este momento, probá en un minuto';
+  end if;
   if exists (select 1 from public.reportes
              where device_id = new.device_id and created_at > now() - interval '1 minute') then
     raise exception 'Esperá un par de minutos antes de volver a reportar';
@@ -161,3 +164,30 @@ select
   (select count(distinct barrio_id) from public.reportes where barrio_id is not null)    as barrios,
   (select count(*) from public.puntos)                                                   as puntos;
 grant select on public.estadisticas to anon, authenticated;
+
+-- =====================================================================
+--  CAMBIOS DE ESTADO (progreso en tiempo real)
+-- =====================================================================
+create or replace view public.cambios with (security_invoker = true) as
+with r as (
+  select device_id, barrio_id, created_at, luz, agua, senal_nivel,
+         lag(luz)         over w as luz_ant,
+         lag(agua)        over w as agua_ant,
+         lag(senal_nivel) over w as senal_ant
+  from public.reportes
+  where created_at > now() - interval '48 hours'
+  window w as (partition by device_id order by created_at)
+)
+select created_at, barrio_id, 'luz'::text as servicio,
+       case when luz then 'volvio' else 'se_corto' end as cambio
+  from r where luz_ant is not null and luz <> luz_ant
+union all
+select created_at, barrio_id, 'agua',
+       case when agua then 'volvio' else 'se_corto' end
+  from r where agua_ant is not null and agua <> agua_ant
+union all
+select created_at, barrio_id, 'senal',
+       case when senal_nivel > senal_ant then 'mejoro' else 'empeoro' end
+  from r where senal_ant is not null and senal_nivel <> senal_ant;
+
+grant select on public.cambios to anon, authenticated;

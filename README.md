@@ -3,6 +3,7 @@
 **🌐 Sitio en vivo: https://mapaemergencia.org**
 
 > Iniciativa ciudadana independiente. No es un sitio oficial del gobierno, la Municipalidad, ANDE ni ESSAP.
+> Código: https://github.com/guidoboselli/mapaemergencia
 
 Mapa colaborativo en tiempo real. Los vecinos marcan su ubicación y responden si tienen **luz** y **agua**, y cómo está su **señal de celular** (buena, va y viene, o sin señal) con su operadora: Tigo, Personal o Claro. Cada uno de los 68 barrios de Asunción se pinta como un semáforo:
 

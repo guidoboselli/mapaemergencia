@@ -28,7 +28,7 @@ window.CONFIG = {
   // Texto que se comparte por WhatsApp
   // Link oficial del sitio (el que se comparte) y repositorio público del código
   SITIO_URL: "https://mapaemergencia.org",
-  REPO_URL: "",            // ej: "https://github.com/tu-usuario/mapaemergencia" (si está vacío, no se muestra)
+  REPO_URL: "https://github.com/guidoboselli/mapaemergencia",
 
   TEXTO_COMPARTIR: "Reportá si tenés luz, agua y señal en tu barrio. Mapa colaborativo de Asunción (iniciativa ciudadana):",
 

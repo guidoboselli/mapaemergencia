@@ -68,6 +68,18 @@ function barrioAt(lat, lng) {
   }
   return null;
 }
+const ciudadDe = (f) => f.properties.ciudad || "Asunción";
+const lugar = (f) => f.properties.nombre + ", " + ciudadDe(f);
+// Barrio de un reporte o punto: el que guardó la base o, si no tiene (reportes de fuera
+// de Asunción anteriores a sumar Gran Asunción), el que corresponde a su ubicación.
+const bidMemo = new Map();
+function barrioIdDe(r) {
+  if (r.barrio_id && BY_ID[r.barrio_id]) return r.barrio_id;
+  if (r.lat == null || r.lng == null) return null;
+  const k = r.lat + "," + r.lng;
+  if (!bidMemo.has(k)) { const f = barrioAt(+r.lat, +r.lng); bidMemo.set(k, f ? f.properties.id : null); }
+  return bidMemo.get(k);
+}
 
 /* ---------- almacenamiento: Supabase o modo prueba ---------- */
 const reports = new Map(); // device_id -> último reporte
@@ -114,7 +126,11 @@ const Supa = {
   },
   async insert(r) {
     let error;
-    try { ({ error } = await sb.from("reportes").insert(r)); }
+    try {
+      ({ error } = await sb.from("reportes").insert(r));
+      // base sin actualizar (solo acepta barrios de Asunción): se guarda sin barrio y la app lo ubica por coordenadas
+      if (error && r.barrio_id && /barrio_id/.test(error.message || "")) ({ error } = await sb.from("reportes").insert({ ...r, barrio_id: null }));
+    }
     catch (x) { throw Object.assign(new Error("Sin conexión"), { offline: true }); }
     if (error && (!navigator.onLine || /fetch|network|Failed/i.test(error.message || ""))) throw Object.assign(new Error("Sin conexión"), { offline: true });
     if (error) {
@@ -143,7 +159,8 @@ const Supa = {
     return { puntos: a.data, votos: b.data };
   },
   async insertPunto(p) {
-    const { data, error } = await sb.from("puntos").insert(p).select().single();
+    let { data, error } = await sb.from("puntos").insert(p).select().single();
+    if (error && p.barrio_id && /barrio_id/.test(error.message || "")) ({ data, error } = await sb.from("puntos").insert({ ...p, barrio_id: null }).select().single());
     if (error) throw new Error(/minut/i.test(error.message) ? "Ya cargaste un punto hace poco. Esperá unos minutos." : "No se pudo publicar. Revisá tu conexión e intentá de nuevo.");
     return data;
   },
@@ -182,7 +199,7 @@ function aggregate() {
   const A = {};
   for (const f of FEATS) A[f.properties.id] = { n: 0, luz0: 0, agua0: 0, sen0: 0, sen1: 0, rec: 0, ops: {}, last: null, notes: [], hrs: [] };
   for (const r of current()) {
-    const a = A[r.barrio_id]; if (!a) continue;
+    const a = A[barrioIdDe(r)]; if (!a) continue;
     a.n++;
     if (!r.luz) { a.luz0++; if (r.recorte) a.rec++; else if (r.sin_luz_desde) a.hrs.push(Math.max(0, hoursSince(r.sin_luz_desde))); }
     if (!r.agua) a.agua0++;
@@ -255,7 +272,7 @@ function popupHtml(f) {
   const hrow = (a.hmed != null ? `<tr><td>Sin luz desde el corte</td><td>${a.hrs.length} vecinos</td></tr>` : "") +
     (a.rec ? `<tr><td>Volvió y se cortó otra vez</td><td>${a.rec} vecino${a.rec > 1 ? "s" : ""}</td></tr>` : "");
   return `<div class="pp"><h3>${esc(f.properties.nombre)}</h3>
-    <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : "Sin reportes en las últimas " + view.hours + " h"}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}</div>
+    <div class="m">${esc(ciudadDe(f))} · ${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : "Sin reportes en las últimas " + view.hours + " h"}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}</div>
     ${a.n ? `<table>${rows.map(([t, x, n]) => `<tr><td>${t}</td><td>${pct(x / n)} (${x}/${n})</td></tr>`).join("")}${hrow}${opRows}</table>` : ""}
     ${a.notes.slice(0, 3).map((r) => `<div class="note">${esc(r.nota)} <span style="color:#777">· ${ago(r.created_at)}</span></div>`).join("")}
   </div>`;
@@ -302,24 +319,24 @@ function renderList() {
     crit: (x, y) => value(AGG[y]) - value(AGG[x]) || AGG[y].n - AGG[x].n,
     ok: (x, y) => value(AGG[x]) - value(AGG[y]) || AGG[y].n - AGG[x].n,
     n: (x, y) => AGG[y].n - AGG[x].n || value(AGG[y]) - value(AGG[x]),
-    az: (x, y) => nm(x).localeCompare(nm(y), "es")
+    az: (x, y) => nm(x).localeCompare(nm(y), "es") || ciudadDe(BY_ID[x]).localeCompare(ciudadDe(BY_ID[y]), "es")
   }[view.sort];
   const band = (v) => (v >= 0.6 ? "bad" : v >= 0.3 ? "mid" : "ok");
   const withData = ids.filter((id) => value(AGG[id]) != null && (!view.col || band(value(AGG[id])) === view.col)).sort(cmp);
   const red = ids.filter((id) => value(AGG[id]) != null && value(AGG[id]) >= 0.6).length;
   renderCharts(all);
-  const inAsu = all.filter((r) => BY_ID[r.barrio_id]);
+  const inAsu = all.filter((r) => barrioIdDe(r));
   const sinLuz = inAsu.length ? inAsu.filter((r) => !r.luz).length / inAsu.length : null;
   $("#stats").innerHTML = `
     <div class="stat"><b>${fmt(all.length)}</b><span>vecinos con reporte (${view.hours} h)</span></div>
     <div class="stat"><b style="color:${COL.bad}">${red}</b><span>barrios en rojo</span></div>
     <div class="stat"><b>${sinLuz == null ? "–" : pct(sinLuz)}</b><span>vecinos sin luz</span></div>`;
   const q = $("#q").value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
-  const match = (id) => !q || BY_ID[id].properties.nombre.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").includes(q);
+  const match = (id) => !q || (BY_ID[id].properties.nombre + " " + ciudadDe(BY_ID[id])).toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").includes(q);
   const item = (id) => {
     const a = AGG[id], v = value(a), f = BY_ID[id];
     const b = (lbl, x) => `<div style="white-space:nowrap">${lbl} ${a.n ? pct(x / a.n) : "–"}<div class="bar"><i style="width:${a.n ? (x / a.n) * 100 : 0}%"></i></div></div>`;
-    return `<li><button data-id="${esc(id)}"><span class="sw" style="background:${colorFor(v)}"></span><span class="nm">${esc(f.properties.nombre)}</span><span class="n">${a.n} rep.</span>
+    return `<li><button data-id="${esc(id)}"><span class="sw" style="background:${colorFor(v)}"></span><span class="nm">${esc(f.properties.nombre)} <small>${esc(ciudadDe(f))}</small></span><span class="n">${a.n} rep.</span>
       ${a.n ? `<span class="bars">${b("Sin luz", a.luz0)}${b("Sin agua", a.agua0)}${b("Mala señal", a.sen0 + 0.5 * a.sen1)}</span>` : ""}</button></li>`;
   };
   $("#rk").innerHTML = withData.filter(match).map(item).join("") || `<li style="padding:14px 2px;color:var(--mut)">${q ? "Ningún barrio con datos coincide." : "Todavía no hay barrios con " + MIN + " o más reportes. ¡Reportá y compartí el link!"}</li>`;
@@ -462,8 +479,8 @@ function paintForm() {
   $$("#desdeSel button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.d === form.desde));
   if (form.lat != null) {
     $("#locTxt").innerHTML = form.barrio
-      ? `Barrio <b>${esc(form.barrio.properties.nombre)}</b><small>Ubicación marcada. Podés cambiarla.</small>`
-      : `Fuera de Asunción (Gran Asunción)<small>Se muestra como punto, no suma a un barrio.</small>`;
+      ? `Barrio <b>${esc(form.barrio.properties.nombre)}</b>, ${esc(ciudadDe(form.barrio))}<small>Ubicación marcada. Podés cambiarla.</small>`
+      : `Fuera de los barrios del mapa<small>Se muestra como punto, no suma a un barrio.</small>`;
     $("#locBox").style.outline = "2px solid " + COL.ok;
   } else {
     $("#locTxt").innerHTML = "¿Dónde estás?<small>Necesitamos tu ubicación aproximada (se redondea a ~100 m)</small>";
@@ -497,7 +514,7 @@ function startPick(lat, lng, msg, target) {
 function updatePinTxt() {
   if (!picking) return;
   const c = pinLatLng(), f = barrioAt(c.lat, c.lng);
-  $("#pinOk").textContent = f ? "Confirmar: " + f.properties.nombre : "Confirmar ubicación";
+  $("#pinOk").textContent = f ? "Confirmar: " + lugar(f) : "Confirmar ubicación";
 }
 function pinLatLng() {
   const r = $("#map").getBoundingClientRect();
@@ -613,8 +630,8 @@ function renderQuick(mine) {
   const q = $("#quick");
   q.hidden = !mine; $("#orTxt").hidden = !mine;
   if (!mine) return;
-  const f = mine.barrio_id && BY_ID[mine.barrio_id];
-  $("#quickTxt").textContent = "Último reporte " + ago(mine.created_at) + (f ? " · " + f.properties.nombre : "") + ". ¿Qué cambió?";
+  const f = BY_ID[barrioIdDe(mine)];
+  $("#quickTxt").textContent = "Último reporte " + ago(mine.created_at) + (f ? " · " + lugar(f) : "") + ". ¿Qué cambió?";
   const L = lvl(mine);
   const btns = [
     mine.luz ? ["luz0", "Se cortó la luz", "badb"] : ["luz1", "Volvió la luz", "good"],
@@ -689,10 +706,10 @@ function contactLink(c) {
   return `<a class="c" href="tel:${esc(d)}">Llamar ${esc(c)}</a>`;
 }
 function puntoPopup(p) {
-  const st = pState(p), f = BY_ID[p.barrio_id];
+  const st = pState(p), f = BY_ID[barrioIdDe(p)];
   return `<div class="pp"><h3>${esc(p.nombre)}</h3>
     ${p.es_responsable ? '<div class="by">Publicado por el propio lugar</div>' : ""}
-    <div class="m">${f ? esc(f.properties.nombre) : "Gran Asunción"} · <span class="st ${st.k}">${esc(st.txt)}</span></div>
+    <div class="m">${f ? esc(lugar(f)) : "Gran Asunción"} · <span class="st ${st.k}">${esc(st.txt)}</span></div>
     <div class="tchips">${(p.tipos || []).map((k) => `<span class="tchip">${ico(k, 13, "#1e3a8a")}${esc((TK[k] || TK.otro).t)}</span>`).join("")}</div>
     ${p.detalle ? `<div style="margin-top:4px">${esc(p.detalle)}</div>` : ""}
     <div class="acts">${contactLink(p.contacto)}
@@ -786,7 +803,7 @@ const PICK_PUNTO = { sheet: "#sheetPunto", done: (c) => { pt.lat = c.lat; pt.lng
 function paintPtLoc() {
   if (pt.lat == null) { $("#ptLocTxt").textContent = "Marcá dónde está el lugar"; $("#ptLoc").style.outline = "none"; return; }
   const f = barrioAt(pt.lat, pt.lng);
-  $("#ptLocTxt").innerHTML = (f ? "Barrio <b>" + esc(f.properties.nombre) + "</b>" : "Gran Asunción") + "<small>Ubicación marcada. Podés cambiarla.</small>";
+  $("#ptLocTxt").innerHTML = (f ? "Barrio <b>" + esc(f.properties.nombre) + "</b>, " + esc(ciudadDe(f)) : "Gran Asunción") + "<small>Ubicación marcada. Podés cambiarla.</small>";
   $("#ptLoc").style.outline = "2px solid " + COL.ok;
 }
 $("#openAddPunto").addEventListener("click", () => {
@@ -872,8 +889,8 @@ function save(name, text, type) {
 }
 const stamp = () => localIso(new Date().toISOString()).replace(/[: ]/g, "-").slice(0, 16);
 function reportRow(r) {
-  const f = BY_ID[r.barrio_id];
-  return { fecha_hora: localIso(r.created_at), barrio_codigo: r.barrio_id || "", barrio: f ? f.properties.nombre : "Fuera de Asunción",
+  const f = BY_ID[barrioIdDe(r)];
+  return { fecha_hora: localIso(r.created_at), barrio_codigo: f ? f.properties.id : "", barrio: f ? f.properties.nombre : "Fuera de los barrios del mapa", ciudad: f ? ciudadDe(f) : "",
     lat: r.lat, lng: r.lng, luz: yn(r.luz), situacion_luz: r.luz ? "con luz" : r.recorte ? "volvió y se cortó otra vez" : r.sin_luz_desde ? "sin luz desde el corte general" : "sin luz",
     horas_sin_luz: r.sin_luz_desde && !r.luz ? Math.max(0, Math.round((new Date(r.created_at) - new Date(r.sin_luz_desde)) / 3.6e6)) : "", agua: yn(r.agua), senal: LVL[lvl(r)], operadora: r.operadora || "", nota: r.nota || "", reportante: pseudo(r.device_id) };
 }
@@ -881,7 +898,7 @@ function barrioRow(f) {
   const a = AGG[f.properties.id], v = value(a), p = f.properties;
   const o = {};
   for (const op of OPS) { const x = a.ops[op], k = op.toLowerCase(); o[k + "_buena"] = x ? x.l[2] : 0; o[k + "_va_y_viene"] = x ? x.l[1] : 0; o[k + "_sin_senal"] = x ? x.l[0] : 0; }
-  return { barrio_codigo: p.id, barrio: p.nombre, poblacion_2022: p.pob, viviendas_2022: p.viv, reportes: a.n,
+  return { barrio_codigo: p.id, barrio: p.nombre, ciudad: ciudadDe(f), poblacion_2022: p.pob ?? "", viviendas_2022: p.viv ?? "", reportes: a.n,
     pct_sin_luz: a.n ? Math.round((a.luz0 / a.n) * 100) : "", sin_luz_desde_el_corte: a.hrs.length, volvio_y_se_corto: a.rec, pct_sin_agua: a.n ? Math.round((a.agua0 / a.n) * 100) : "",
     pct_sin_senal: a.n ? Math.round((a.sen0 / a.n) * 100) : "", pct_senal_va_y_viene: a.n ? Math.round((a.sen1 / a.n) * 100) : "", indice_critico: a.n ? Math.round(a.crit * 100) : "",
     estado: a.n < MIN ? "sin datos suficientes" : a.crit >= 0.6 ? "rojo" : a.crit >= 0.3 ? "amarillo" : "verde",
@@ -901,9 +918,9 @@ $("#open").addEventListener("click", async (e) => {
       const fc = { type: "FeatureCollection", features: FEATS.map((f) => ({ type: "Feature", properties: barrioRow(f), geometry: f.geometry })) };
       save(`semaforo-barrios-${view.hours}h-${stamp()}.geojson`, JSON.stringify(fc), "application/geo+json");
     } else if (k.startsWith("puntos")) {
-      const rows = [...PUNTOS.values()].map((p) => { const st = pState(p), f = BY_ID[p.barrio_id];
+      const rows = [...PUNTOS.values()].map((p) => { const st = pState(p), f = BY_ID[barrioIdDe(p)];
         return { id: p.id, nombre: p.nombre, ofrece: (p.tipos || []).map((x) => (TK[x] || TK.otro).t).join(", "), detalle: p.detalle || "", contacto: p.contacto || "",
-          publicado_por_el_lugar: yn(p.es_responsable), barrio_codigo: p.barrio_id || "", barrio: f ? f.properties.nombre : "", lat: p.lat, lng: p.lng,
+          publicado_por_el_lugar: yn(p.es_responsable), barrio_codigo: f ? f.properties.id : "", barrio: f ? f.properties.nombre : "", ciudad: f ? ciudadDe(f) : "", lat: p.lat, lng: p.lng,
           creado: localIso(p.created_at), estado: { ok: "activo", old: "sin confirmar reciente", off: "no disponible" }[st.k],
           ultima_confirmacion: st.lastYes ? localIso(st.lastYes) : "", confirmaciones_72h: st.si, reportes_no_esta_72h: st.no }; });
       if (k === "puntos-csv") save(`semaforo-puntos-ayuda-${stamp()}.csv`, csv(toTable(rows)), "text/csv;charset=utf-8");
@@ -978,7 +995,10 @@ async function load() {
 layer.eachLayer((l) => l.bindTooltip(l.feature.properties.nombre, { permanent: true, direction: "center", className: "blabel", interactive: false }));
 const zoomCls = () => $("#map").classList.toggle("showlabels", map.getZoom() >= 14);
 map.on("zoomend", zoomCls);
-map.fitBounds(layer.getBounds(), { paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80] });
+// arranca mostrando Asunción, como antes; las ciudades vecinas quedan alrededor
+const inicio = L.latLngBounds([]);
+layer.eachLayer((l) => { if (ciudadDe(l.feature) === "Asunción") inicio.extend(l.getBounds()); });
+map.fitBounds(inicio.isValid() ? inicio : layer.getBounds(), { paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80] });
 zoomCls();
 render();
 load().then(() => { store.subscribe(); retryPending(); });

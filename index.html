@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14181d">
 <title>Mapa de emergencia · Asunción</title>
-<meta name="description" content="Mapa colaborativo en tiempo real: reportá si tenés luz, agua y señal en tu barrio de Asunción. Iniciativa ciudadana con datos abiertos.">
+<meta name="description" content="Mapa colaborativo en tiempo real: reportá si tenés luz, agua y señal en tu barrio de Asunción y Gran Asunción. Iniciativa ciudadana con datos abiertos.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -118,7 +118,7 @@ button{cursor:pointer}
 .pp td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pp .note{margin-top:8px;font-size:12.5px;color:#333;background:#f3f4f6;border-radius:6px;padding:6px 8px}
 </style>
-<div id="map" role="application" aria-label="Mapa de barrios de Asunción"></div>
+<div id="map" role="application" aria-label="Mapa de barrios de Asunción y Gran Asunción"></div>
 <div class="legend" id="legend"></div>
 <svg class="pin" id="pin" width="38" height="50" viewBox="0 0 38 50" aria-hidden="true"><path d="M19 49C19 49 3 29 3 18a16 16 0 0 1 32 0c0 11-16 31-16 31z" fill="#2563eb" stroke="#fff" stroke-width="3"/><circle cx="19" cy="18" r="6" fill="#fff"/></svg>
 <div class="pinbar" id="pinbar">
@@ -258,6 +258,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .rk button{width:100%;background:none;border:0;text-align:left;padding:11px 2px;display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:4px 10px;align-items:center}
 .rk .sw{width:14px;height:14px;border-radius:4px}
 .rk .nm{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rk .nm small{font-weight:400;font-size:12.5px;color:var(--mut)}
 .rk .n{font-size:12.5px;color:var(--mut);white-space:nowrap}
 .rk .bars{grid-column:2/4;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:12px;color:var(--mut)}
 .bar{height:6px;border-radius:3px;background:var(--bg2);overflow:hidden;margin-top:3px}
@@ -271,7 +272,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <p id="statsAll" style="margin:-4px 0 12px;font-size:13px;color:var(--mut)"></p>
   <div class="charts" id="charts"></div>
   <h3 class="lh">Barrios</h3>
-  <div class="ctl"><input class="search" id="q" type="search" placeholder="Buscar barrio…" aria-label="Buscar barrio" autocomplete="off">
+  <div class="ctl"><input class="search" id="q" type="search" placeholder="Buscar barrio o ciudad…" aria-label="Buscar barrio o ciudad" autocomplete="off">
     <select id="sort" aria-label="Ordenar barrios"><option value="crit">Más críticos</option><option value="ok">Menos críticos</option><option value="n">Más reportes</option><option value="az">A–Z</option></select></div>
   <div class="ay-f" id="colF"><button class="chip sm" data-c="" aria-pressed="true">Todos</button><button class="chip sm" data-c="bad" aria-pressed="false"><i class="cd" style="background:#d7263d"></i>Rojo</button><button class="chip sm" data-c="mid" aria-pressed="false"><i class="cd" style="background:#f0b400"></i>Amarillo</button><button class="chip sm" data-c="ok" aria-pressed="false"><i class="cd" style="background:#1f9d55"></i>Verde</button></div>
   <ul class="rk" id="rk"></ul>

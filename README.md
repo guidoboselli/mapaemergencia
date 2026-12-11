@@ -5,7 +5,7 @@
 > Iniciativa ciudadana independiente. No es un sitio oficial del gobierno, la Municipalidad, ANDE ni ESSAP.
 > Código: https://github.com/guidoboselli/mapaemergencia
 
-Mapa colaborativo en tiempo real. Los vecinos marcan su ubicación y responden si tienen **luz** y **agua**, y cómo está su **señal de celular** (buena, va y viene, o sin señal) con su operadora: Tigo, Personal o Claro. Cada uno de los 68 barrios de Asunción se pinta como un semáforo:
+Mapa colaborativo en tiempo real. Los vecinos marcan su ubicación y responden si tienen **luz** y **agua**, y cómo está su **señal de celular** (buena, va y viene, o sin señal) con su operadora: Tigo, Personal o Claro. Cada uno de los 316 barrios de Asunción y Gran Asunción (los 68 de Asunción más los de Lambaré, Fernando de la Mora, San Lorenzo, Luque, Mariano Roque Alonso, Villa Elisa, Ñemby, San Antonio, Limpio y Capiatá) se pinta como un semáforo:
 
 - **Rojo:** crítico.
 - **Amarillo:** complicado.
@@ -48,6 +48,8 @@ Para probarlo en el celular con GPS real, el GPS exige HTTPS. Lo más rápido es
 4. Pegá esos dos valores en `config.js`.
 5. Publicá la carpeta: en Cloudflare, **Workers & Pages → Create application → Upload your static files** (o en Netlify Drop). Listo: está en vivo.
 
+> **¿Ya tenías la base creada?** Volvé a correr todo `supabase.sql`: se puede correr más de una vez, y así la base acepta los barrios de Gran Asunción. Mientras no lo corras, la app igual funciona: guarda esos reportes sin barrio y los ubica por sus coordenadas.
+
 > La clave `anon` es pública por diseño. La seguridad está en `supabase.sql`: cualquiera puede **leer** y **agregar** reportes, pero nadie puede editar ni borrar desde la web.
 
 ## Lanzamiento: que arranque con datos reales
@@ -67,7 +69,7 @@ Mientras haya menos de 25 vecinos, el contador dice "¡Sumate!" en lugar de most
 
 | Archivo | Contenido |
 |---|---|
-| Resumen por barrio (CSV) | Una fila por barrio con estos datos: población (Censo 2022), reportes, % sin luz, % sin agua, % sin señal, señal por operadora, índice crítico y estado |
+| Resumen por barrio (CSV) | Una fila por barrio con estos datos: ciudad, población (Censo 2022; por ahora solo en Asunción), reportes, % sin luz, % sin agua, % sin señal, señal por operadora, índice crítico y estado |
 | Barrios con estado (GeoJSON) | Lo mismo, con los polígonos, para QGIS o ArcGIS |
 | Todos los reportes (CSV / GeoJSON) | El historial completo, un reporte por fila |
 | Puntos de ayuda (CSV / GeoJSON) | Cada punto con lo que ofrece, su estado actual y sus confirmaciones |
@@ -85,7 +87,7 @@ Header: apikey: (la clave SUPABASE_ANON_KEY que está en config.js; es pública)
 
 Admite filtros, por ejemplo `&barrio_id=eq.0000067` o `&created_at=gte.2026-12-11T00:00:00Z`. Devuelve 1000 filas por pedido: para más, usá el encabezado `Range: 1000-1999`.
 
-**Campos:** `created_at` (UTC), `lat` / `lng` (redondeados a ~100 m), `barrio_id` (código INE), `luz`, `agua`, `senal` (tiene algo de señal), `senal_nivel` (0 sin · 1 va y viene · 2 buena), `operadora`, `sin_luz_desde` (inicio del corte general, si sigue sin luz desde entonces), `recorte` (volvió la luz y se cortó otra vez), `nota`, `device_id` (identificador aleatorio y anónimo del navegador).
+**Campos:** `created_at` (UTC), `lat` / `lng` (redondeados a ~100 m), `barrio_id` (código INE de 7 dígitos: departamento, distrito y barrio; Asunción empieza con `00` y Central con `11`. Los reportes de fuera de Asunción anteriores a sumar Gran Asunción lo tienen vacío: ubicalos por `lat` / `lng`, o usá las descargas de la web, que ya lo completan), `luz`, `agua`, `senal` (tiene algo de señal), `senal_nivel` (0 sin · 1 va y viene · 2 buena), `operadora`, `sin_luz_desde` (inicio del corte general, si sigue sin luz desde entonces), `recorte` (volvió la luz y se cortó otra vez), `nota`, `device_id` (identificador aleatorio y anónimo del navegador).
 
 **Importante:** son reportes de vecinos, anónimos y no verificados. Sirven para ver tendencias y priorizar, no reemplazan la información oficial de ANDE o ESSAP.
 
@@ -131,7 +133,8 @@ El proyecto es abierto: cualquiera puede proponer mejoras.
 
 - `index.html` y `app.js`: la app, sin frameworks y liviana para datos móviles.
 - `config.js`: lo único que tenés que editar.
-- `barrios.js`: los 68 barrios de Asunción, simplificados (43 KB). Fuente: INE, Censo 2022.
+- `barrios.js`: los 316 barrios de Asunción y Gran Asunción, simplificados (210 KB, ~40 KB comprimido). Fuente: INE, cartografía censal 2022. Los vecinos comparten exactamente el mismo borde, sin huecos ni superposiciones. Los nombres de Central son los del INE, con tildes agregadas a las palabras en castellano más comunes.
+- `herramientas/generar-barrios.js`: regenera `barrios.js` desde los GeoJSON del INE (cómo usarlo, al principio del archivo). Ahí se eligen las ciudades y cuánto se simplifica.
 - `favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`, `icon-512.png`, `og.png`: ícono y vista previa al compartir el link.
 - `vendor/`: Leaflet 1.9.4 y supabase-js 2.45.4, incluidos para no depender de otros servidores.
 - `supabase.sql`: tablas de reportes y puntos de ayuda, permisos, antiabuso, vistas (`ultimos`, `estadisticas`) y tiempo real.

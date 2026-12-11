@@ -10,7 +10,7 @@ create table if not exists public.reportes (
   device_id   text not null check (char_length(device_id) between 8 and 64),
   lat         double precision not null check (lat between -25.60 and -25.05),
   lng         double precision not null check (lng between -57.85 and -57.35),
-  barrio_id   text check (barrio_id is null or barrio_id ~ '^00[0-9]{5}$'),
+  barrio_id   text check (barrio_id is null or barrio_id ~ '^[0-9]{7}$'), -- código INE: departamento + distrito + barrio
   luz         boolean not null,
   agua        boolean not null,
   senal       boolean not null,              -- true si tiene algo de señal (buena o intermitente)
@@ -87,9 +87,21 @@ create table if not exists public.puntos (
   es_responsable boolean not null default false,   -- lo cargó el propio local
   lat           double precision not null check (lat between -25.60 and -25.05),
   lng           double precision not null check (lng between -57.85 and -57.35),
-  barrio_id     text check (barrio_id is null or barrio_id ~ '^00[0-9]{5}$')
+  barrio_id     text check (barrio_id is null or barrio_id ~ '^[0-9]{7}$')
 );
 create index if not exists puntos_created_idx on public.puntos (created_at desc);
+
+-- Barrios de Gran Asunción: barrio_id acepta cualquier código INE de 7 dígitos
+-- (Asunción 00…, Central 11…). Actualiza también una base creada con la regla vieja,
+-- que solo aceptaba Asunción. Se puede correr más de una vez.
+do $$ declare c record; begin
+  for c in select conrelid::regclass as t, conname from pg_constraint
+           where contype = 'c' and conrelid in ('public.reportes'::regclass, 'public.puntos'::regclass)
+             and pg_get_constraintdef(oid) like '%barrio_id%'
+  loop execute format('alter table %s drop constraint %I', c.t, c.conname); end loop;
+end $$;
+alter table public.reportes add constraint reportes_barrio_id_check check (barrio_id is null or barrio_id ~ '^[0-9]{7}$');
+alter table public.puntos   add constraint puntos_barrio_id_check   check (barrio_id is null or barrio_id ~ '^[0-9]{7}$');
 
 -- Confirmaciones: "sigue activo" / "ya no está"
 create table if not exists public.puntos_votos (

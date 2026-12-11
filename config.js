@@ -1,0 +1,65 @@
+// ============================================================
+//  CONFIGURACIÓN — es el único archivo que tenés que editar
+// ============================================================
+//
+//  Mientras SUPABASE_URL esté vacío, la app funciona en MODO PRUEBA:
+//  los reportes se guardan solo en tu navegador y nadie más los ve.
+//
+//  Para activarla de verdad: pegá acá los datos de tu proyecto de Supabase
+//  (Project Settings → API) y volvé a subir la carpeta.
+
+window.CONFIG = {
+  SUPABASE_URL: "https://whllvpsufbhwyethggkf.supabase.co",
+  // clave "anon public" (es pública por diseño; la seguridad está en las reglas de supabase.sql)
+  SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndobGx2cHN1ZmJod3lldGhnZ2tmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5OTAxMjUsImV4cCI6MjExMjU2NjEyNX0.1OMxtvzHwoYBLfFUZHIa-kqmTCVZCHOM_3rXXBUKZ7Y",
+
+  // Mínimo de reportes para pintar un barrio (con menos queda en gris)
+  MIN_REPORTES: 3,
+
+  // Inicio del corte general (para "¿desde cuándo estás sin luz?" y el contador)
+  CORTE_INICIO: "2026-12-08T21:00:00-03:00",
+  CORTE_ETIQUETA: "el martes 21 h",
+
+  // Operadoras que se pueden elegir
+  OPERADORAS: ["Tigo", "Personal", "Claro"],
+  // Colores de cada operadora (solo identidad; la calidad de señal usa el semáforo)
+  OPERADORA_COLOR: { Tigo: "#0033a0", Personal: "#6b2c91", Claro: "#da291c" },
+
+  // Texto que se comparte por WhatsApp
+  // Link oficial del sitio (el que se comparte) y repositorio público del código
+  SITIO_URL: "https://mapaemergencia.org",
+  REPO_URL: "",            // ej: "https://github.com/tu-usuario/mapaemergencia" (si está vacío, no se muestra)
+
+  TEXTO_COMPARTIR: "Reportá si tenés luz, agua y señal en tu barrio. Mapa colaborativo de Asunción (iniciativa ciudadana):",
+
+  // Info útil — editá libremente. tel: número para llamar · wa: número de WhatsApp · url: enlace
+  // Números de la Municipalidad confirmados como oficiales el 11/12/2026. Revisá y actualizá a medida que las autoridades informen.
+  INFO: [
+    { titulo: "Emergencias", items: [
+      { nombre: "Emergencias (policía, bomberos, ambulancia)", tel: "911" },
+      { nombre: "Bomberos Voluntarios", tel: "132" }
+    ]},
+    { titulo: "Luz — ANDE", items: [
+      { nombre: "Reclamo por falta de energía", tel: "160", detalle: "Opción 1" },
+      { nombre: "WhatsApp de ANDE (asistente «Luz»)", wa: "595962160160", detalle: "0962 160 160 · reclamos sin llamar" },
+      { nombre: "Cables caídos", detalle: "No te acerques ni los toques. Llamá al 160." }
+    ]},
+    { titulo: "Agua — ESSAP", items: [
+      { nombre: "Reclamos por app o portal web", url: "https://www.essap.com.py", detalle: "essap.com.py" }
+    ]},
+    { titulo: "Municipalidad de Asunción", items: [
+      { nombre: "Árboles caídos", wa: "595985853144", detalle: "0985 853 144 · WhatsApp exclusivo para reportar árboles caídos" },
+      { nombre: "Atención ciudadana", wa: "595216273512", detalle: "WhatsApp 021 627 3512" },
+      { nombre: "Atención ciudadana (llamadas)", tel: "0216273211", detalle: "021 627 3211" },
+      { nombre: "Atención ciudadana (llamadas)", tel: "0216273510", detalle: "021 627 3510" }
+    ]}
+  ],
+  CONSEJOS: [
+    "Generadores siempre al aire libre, lejos de ventanas. Nunca dentro de la casa o el garaje: el monóxido de carbono mata sin olor.",
+    "Si dudás del agua, hervila 1 minuto o poné 2 gotas de lavandina sin perfume por litro y esperá 30 minutos.",
+    "Abrí la heladera lo menos posible. Si un alimento perecedero estuvo más de 2 horas a temperatura ambiente, descartalo.",
+    "Desenchufá heladera, aire y electrónicos: cuando vuelve la luz puede haber picos que los dañen.",
+    "Batería: modo ahorro, brillo bajo, datos apagados cuando no los uses. Un mensaje gasta menos que una llamada.",
+    "Preferí linternas a velas. Si usás velas, lejos de cortinas y nunca solas con chicos."
+  ]
+};

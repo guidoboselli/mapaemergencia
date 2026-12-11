@@ -32,6 +32,10 @@ window.CONFIG = {
   PREGUNTA_ARBOL: true,    // requiere supabase-parche-4.sql
   // Foto opcional del árbol (requiere también supabase-parche-5.sql)
   FOTOS_ARBOL: true,       // requiere supabase-parche-5.sql
+  // "¿Dónde está el árbol?": en mi cuadra / en otro lugar (requiere supabase-parche-6.sql)
+  UBICACION_ARBOL: true,
+  // contador anónimo de visitas (requiere supabase-parche-7.sql)
+  CONTAR_VISITAS: true,
 
   // Puntos de ayuda (locales con internet, carga, agua…). false = oculto
   PUNTOS_AYUDA: true,

@@ -47,13 +47,13 @@ GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/estadisticas
 
 En `reportes`, pedí las columnas por nombre: `select=*` falla porque incluye la columna privada de comentarios. Admite filtros (`&barrio_id=eq.0000067`, `&created_at=gte.2026-12-11T00:00:00Z`) y devuelve 1000 filas por pedido. Para más, usá el encabezado `Range: 1000-1999`.
 
-**Campos de `reportes`:** `created_at` (UTC), `lat` y `lng` (redondeados a ~100 m), `barrio_id` (código INE), `luz`, `agua`, `senal` (tiene algo de señal), `senal_nivel` (0 sin · 1 va y viene · 2 buena), `operadora`, `sin_luz_desde` (inicio del corte general, si sigue sin luz desde entonces), `recorte` (volvió la luz y se cortó otra vez), `arbol` (árbol caído en la cuadra: 0 no hay · 1 en la vereda · 2 ocupa un carril · 3 corta todo el paso · 4 sobre cables), `foto` (ruta de la foto opcional del árbol en el bucket público `arboles` de Supabase Storage) y `device_id` (identificador aleatorio del navegador). Los comentarios **no son públicos**.
+**Campos de `reportes`:** `created_at` (UTC), `lat` y `lng` (redondeados a ~100 m), `barrio_id` (código INE), `luz`, `agua`, `senal` (tiene algo de señal), `senal_nivel` (0 sin · 1 va y viene · 2 buena), `operadora`, `sin_luz_desde` (inicio del corte general, si sigue sin luz desde entonces), `recorte` (volvió la luz y se cortó otra vez), `arbol` (árbol caído en la cuadra: 0 no hay · 1 en la vereda · 2 ocupa un carril · 3 corta todo el paso · 4 sobre cables), `arbol_lat` / `arbol_lng` (dónde está el árbol, si el vecino lo marcó fuera de su cuadra; ~10 m), `foto` (ruta de la foto opcional del árbol en el bucket público `arboles` de Supabase Storage) y `device_id` (identificador aleatorio del navegador). Los comentarios **no son públicos**.
 
 **`evolucion`:** por hora (48 h), cantidad de reportes y cuántos dicen sin luz o sin agua. **`ultimos`:** el último reporte de cada dispositivo en 24 h. **`cambios`:** transiciones entre reportes del mismo dispositivo (volvió o se cortó la luz y el agua; mejoró o empeoró la señal), de las últimas 48 h.
 
 ## Cómo se calcula el semáforo
 
-- Cuenta solo el **último reporte de cada dispositivo** dentro del período elegido: 30 min, 1 h, 3 h (por defecto), 6 h, 12 h o 24 h.
+- Cuenta solo el **último reporte de cada dispositivo** dentro del período elegido: 30 min, 1 h, 2 h (por defecto), 3 h, 6 h, 12 h o 24 h.
 - Problemas de señal = (sin señal + ½ × va y viene) / reportes.
 - Índice crítico = 50% × sin luz + 35% × sin agua + 15% × problemas de señal.
 - Umbrales: 60% o más es rojo, de 30% a 59% es amarillo, menos de 30% es verde. Con menos de 3 reportes, el barrio queda gris.
@@ -80,3 +80,6 @@ Con unas 2000 personas en una tarde, la base se cayó. Lo que lo resolvió:
 No hay que compilar nada: son archivos planos. Abrí un *issue* o mandá un *pull request*. Si cambiás la base, actualizá `supabase.sql` y agregá un `supabase-parche-N.sql` para quienes ya la tienen instalada.
 
 Licencias: código MIT · datos CC BY 4.0 · barrios INE, Censo 2022 · mapa © OpenStreetMap.
+
+## Contador de visitas (parche 7)
+Tabla `visitas`, privada: la página solo puede insertar, nadie puede leerla por la API. Cada vez que se abre el mapa se guarda un registro `inicio` con el identificador aleatorio del navegador, un id de pestaña y si es la primera visita. Mientras el mapa está en pantalla, se suma un `ping` cada 5 min. No guarda IP ni ubicación. Un freno limita a 3 registros por minuto por navegador. Las cifras se sacan con `visitas.sql`. Para apagarlo: `CONTAR_VISITAS: false` en `config.js`.

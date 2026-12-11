@@ -135,7 +135,7 @@ const Demo = {
   }
 };
 
-let sb = null;
+let sb = null, statsRapidas = true;
 const Supa = {
   async load() {
     const h = Math.max(3, view.hours); loadedH = h;
@@ -193,7 +193,15 @@ const Supa = {
     if (error) throw new Error(/poco/i.test(error.message) ? "Ya confirmaste este punto hace poco." : "No se pudo enviar. Revisá tu conexión.");
     return { ...v, created_at: new Date().toISOString() };
   },
-  async stats() { const { data, error } = await sb.from("estadisticas").select("*").single(); if (error) throw error; return data; },
+  // contadores: primero la copia guardada (parche 8, liviana); si no existe, la vista completa
+  async stats() {
+    if (statsRapidas) {
+      const { data, error } = await sb.rpc("estadisticas_rapidas");
+      if (!error && data && data.vecinos != null) return data;
+      statsRapidas = false;
+    }
+    const { data, error } = await sb.from("estadisticas").select("*").single(); if (error) throw error; return data;
+  },
   async loadNuevos(sinceIso) {
     const { data, error } = await sb.from("reportes").select(RCOLS)
       .gt("created_at", sinceIso).order("created_at", { ascending: true }).limit(1000);
@@ -360,7 +368,7 @@ let popupFeat = null;
 function openPopup(f, latlng) {
   loadCambios();
   popupFeat = f;
-  L.popup({ maxWidth: 280, autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
+  L.popup({ maxWidth: 280, maxHeight: Math.max(220, Math.round(innerHeight * 0.55)), autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
     .setLatLng(latlng || layer.getLayers().find((l) => l.feature === f).getBounds().getCenter())
     .setContent(popupHtml(f)).openOn(map);
 }
@@ -1013,12 +1021,16 @@ $("#qg").addEventListener("click", async (e) => {
 });
 
 /* ---------- aviso: «¿cambió algo en tu zona?» ---------- */
-// Se muestra si vecinos de tu barrio reportan algo distinto a tu último estado, o si tu reporte tiene más de 4 h.
-let nudgeShownFor = "";
+// Se muestra cada vez que volvés a entrar, si vecinos de tu barrio reportan algo distinto a tu último estado,
+// o si tu reporte tiene más de 1 h.
+let nudgeShownFor = "", reingresoPendiente = true;
 function nudgeCheck() {
   const mine = ls.get("sb_mine", null);
   if (!mine || picking || $(".sheet.show")) return;
-  if (Date.now() - ls.get("sb_nudge_off", 0) < 55 * 60000) return; // descartado hace menos de una hora
+  // cada vez que alguien que ya reportó vuelve a entrar, se le pregunta (salvo que haya reportado hace menos de 10 min)
+  const reingreso = reingresoPendiente; reingresoPendiente = false;
+  const minDesde = (Date.now() - new Date(mine.created_at).getTime()) / 60000;
+  if (!reingreso && Date.now() - ls.get("sb_nudge_off", 0) < 55 * 60000) return; // descartado hace menos de una hora
   const f = mine.barrio_id && BY_ID[mine.barrio_id];
   const since = Math.max(new Date(mine.created_at).getTime(), Date.now() - 2 * 3600e3);
   const nb = f ? [...reports.values()].filter((r) => r.barrio_id === mine.barrio_id && r.device_id !== deviceId && new Date(r.created_at).getTime() > since) : [];
@@ -1033,8 +1045,8 @@ function nudgeCheck() {
     n = { id: "agua1", t: `Vecinos ${zona} avisan que volvió el agua. ¿A vos también?`, yes: ["agua1", "Sí, volvió"], no: ["same", "No, sigo igual"] };
   else if (ARBOL_ON && mine.arbol == null)
     n = { id: "arbolq", t: UBIC_ON ? "¿Hay un árbol caído en tu cuadra o viste uno cerca?" : "¿Hay un árbol caído en tu cuadra?", yes: ["arbolNo", "No hay"], no: ["arbolForm", "Sí, hay uno"] };
-  else if (hoursSince(mine.created_at) >= 1)
-    n = { id: "old", t: `¿Cambió algo en tu barrio? Tu último reporte fue ${ago(mine.created_at)}: actualizarlo es tan importante como reportar.`, yes: ["same", "Sigo igual"], no: ["open", "Sí, actualizar"] };
+  else if (hoursSince(mine.created_at) >= 1 || (reingreso && minDesde >= 10))
+    n = { id: "old", t: `¿Cambió algo en tu barrio? Es importante que tu reporte esté actualizado. Tu último reporte fue ${ago(mine.created_at)}.`, yes: ["same", "Sigo igual"], no: ["open", "Sí, actualizar"] };
   if (!n || nudgeShownFor === n.id + mine.created_at) return;
   nudgeShownFor = n.id + mine.created_at;
   $("#nudgeTxt").textContent = n.t;
@@ -1457,7 +1469,20 @@ zoomCls();
 render();
 load().then(() => { if (!POLL) store.subscribe(); retryPending(); });
 setTimeout(() => { if (!DEMO && !lastLoad) { slowLoad = true; renderLive(); } }, 12000);
-if (POLL) setInterval(pollNuevos, Math.max(30, C.POLL_SEGUNDOS || 60) * 1000);
+// consulta de reportes nuevos: intervalo con variación al azar (para no pegarle todos juntos a la base)
+// y que se espacia solo, hasta 5 min, si la base responde lento o con error
+if (POLL) {
+  const base = Math.max(30, C.POLL_SEGUNDOS || 60) * 1000;
+  let espera = base;
+  const ciclo = () => setTimeout(async () => {
+    const t0 = Date.now(), fallos = pollFails;
+    try { await pollNuevos(); } catch (e) {}
+    const lento = Date.now() - t0 > 6000 || pollFails > fallos;
+    espera = lento ? Math.min(espera * 2, 300000) : base;
+    ciclo();
+  }, espera * (0.85 + Math.random() * 0.3));
+  ciclo();
+}
 loadPuntos(); loadStats();
 // Ahorro de tráfico: con el canal en vivo funcionando, los datos llegan solos.
 // Solo se recarga todo si el canal se cortó (cada 3 min) o como control cada 20 min.

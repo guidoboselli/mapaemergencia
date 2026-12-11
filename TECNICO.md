@@ -83,3 +83,10 @@ Licencias: código MIT · datos CC BY 4.0 · barrios INE, Censo 2022 · mapa © 
 
 ## Contador de visitas (parche 7)
 Tabla `visitas`, privada: la página solo puede insertar, nadie puede leerla por la API. Cada vez que se abre el mapa se guarda un registro `inicio` con el identificador aleatorio del navegador, un id de pestaña y si es la primera visita. Mientras el mapa está en pantalla, se suma un `ping` cada 5 min. No guarda IP ni ubicación. Un freno limita a 3 registros por minuto por navegador. Las cifras se sacan con `visitas.sql`. Para apagarlo: `CONTAR_VISITAS: false` en `config.js`.
+
+## Informe en vivo y caché (parche 8)
+- `informe.html`: página pública con cifras, evolución por hora, rankings de barrios y uso del sitio. Pide `rpc/informe` y se actualiza cada 5 min.
+- La base calcula todo en `informe_calcular()` y guarda el resultado en `informe_cache`. Un reloj interno (pg_cron, cada 5 min) lo recalcula; si el reloj fallara, se recalcula al pedirlo cuando la copia tiene más de 20 min. La página nunca dispara el cálculo pesado.
+- Los contadores de la barra superior del mapa salen de `rpc/estadisticas_rapidas` (la misma copia). Si el parche 8 no está, la app vuelve sola a la vista `estadisticas`.
+- La consulta de reportes nuevos usa un intervalo con variación al azar y se espacia sola, hasta 5 min, si la base responde lento o con error.
+- `_headers`: caché del navegador de un año para `vendor/`, un día para `barrios.js` y una semana para imágenes. HTML y JS se revisan en cada visita.

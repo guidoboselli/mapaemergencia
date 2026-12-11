@@ -68,7 +68,15 @@ button{cursor:pointer}
 .filters select{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 10px;font-size:14px;min-height:36px}
 .sep{flex:none;width:1px;background:var(--line);margin:4px 2px}
 #ops{display:none;gap:6px;flex:none}#ops.show{display:flex}
+#capasBtn.part{border-color:var(--acc);color:var(--acc)}#capasBtn.none{border-color:var(--bad);color:var(--bad)}
+.capas{position:fixed;z-index:1150;min-width:250px;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 8px 28px #0004}
+.capas button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;border:0;background:none;border-radius:10px;padding:0 10px;font-size:15px;text-align:left}
+.capas button:hover{background:var(--bg2)}
+.capas .ck{width:20px;height:20px;border-radius:5px;border:2px solid var(--line);flex:none;display:grid;place-items:center;font-size:13px;line-height:1;color:#fff}
+.capas [aria-checked=true] .ck{background:var(--acc);border-color:var(--acc)}.capas [aria-checked=true] .ck::after{content:"✓"}
+.capas .all{font-weight:650;border-bottom:1px solid var(--line);border-radius:10px 10px 0 0;margin-bottom:4px}
 </style>
+<div class="capas" id="capas" role="menu" aria-label="Qué ver en el mapa" hidden></div>
 <header class="top" id="top">
   <div class="tl"><h1>Mapa de emergencia <span class="city">· Asunción</span></h1>
   <div class="live"><span class="dot" id="liveDot"></span><span id="liveTxt">Cargando…</span></div></div>
@@ -82,12 +90,12 @@ button{cursor:pointer}
   <div class="demo" id="demo"><b>Prueba:</b> <span>datos solo en este equipo</span>
     <button id="demoSeed">Datos de ejemplo</button><button id="demoClear">Borrar</button></div>
   <nav class="filters" aria-label="Qué mostrar">
-    <button class="chip" id="ptsBtn" aria-pressed="true">Ver reportes</button>
+    <button class="chip" id="capasBtn" aria-haspopup="true" aria-expanded="false" aria-controls="capas">Ver todo ▾</button>
     <span class="sep"></span>
     <button class="chip" data-mode="general" aria-pressed="true">General</button>
-    <button class="chip" data-mode="luz" aria-pressed="false">Luz</button>
-    <button class="chip" data-mode="agua" aria-pressed="false">Agua</button>
-    <button class="chip" data-mode="senal" aria-pressed="false">Señal</button>
+    <button class="chip" data-mode="luz" aria-pressed="false">💡 Luz</button>
+    <button class="chip" data-mode="agua" aria-pressed="false">💧 Agua</button>
+    <button class="chip" data-mode="senal" aria-pressed="false">📱 Señal</button>
     <span id="ops"></span>
     <span class="sep"></span>
     <select id="win" aria-label="Período">
@@ -105,7 +113,7 @@ button{cursor:pointer}
 :root[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}
 .blabel{background:none;border:0;box-shadow:none;color:#1b1f24;font-weight:650;font-size:12px;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;padding:0;display:none;white-space:nowrap}
 .blabel::before{display:none}.showlabels .blabel{display:block}
-.legend.hide{display:none}.legend{position:fixed;z-index:900;left:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12px;line-height:1.6;box-shadow:0 2px 8px #0002}
+.legend.hide,.legend.off{display:none}.legend{position:fixed;z-index:900;left:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12px;line-height:1.6;box-shadow:0 2px 8px #0002}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .legend b{display:block;font-size:12px}
 .pin{position:fixed;z-index:950;left:50%;top:50%;transform:translate(-50%,-100%);display:none;pointer-events:none}

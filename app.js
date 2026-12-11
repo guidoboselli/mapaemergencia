@@ -325,6 +325,9 @@ const layer = L.geoJSON(window.BARRIOS, {
   onEachFeature: (f, l) => l.on("click", (e) => openPopup(f, e.latlng))
 }).addTo(map);
 
+// capas visibles, recordadas en el navegador: zonas = color por barrio · pts = reportes · ayuda = puntos de ayuda
+const CAPAS = Object.assign({ zonas: true, pts: true, ayuda: true, arboles: false }, ls.get("sb_capas", {}));
+view.pts = CAPAS.pts;
 const ptsLayer = L.layerGroup();
 if (view.pts) ptsLayer.addTo(map);
 
@@ -543,6 +546,7 @@ function renderArboles() {
 function setArb(on) {
   arbOn = on; arbOn ? arbLayer.addTo(map) : arbLayer.remove();
   const ch = $("#arbChip"); if (ch) ch.setAttribute("aria-pressed", arbOn);
+  CAPAS.arboles = arbOn; ls.set("sb_capas", CAPAS); paintCapasBtn();
   renderArboles(); renderArbRes(); renderMap();
 }
 function renderArbRes() {
@@ -639,10 +643,54 @@ $("#win").addEventListener("change", (e) => {
   if (!DEMO && view.hours > loadedH) load();
   render();
 });
-$("#ptsBtn").addEventListener("click", (e) => {
-  view.pts = !view.pts; e.currentTarget.setAttribute("aria-pressed", view.pts);
-  view.pts ? ptsLayer.addTo(map) : ptsLayer.remove(); renderMap();
+/* ---------- capas: qué se ve en el mapa (combo «Ver todo ▾») ---------- */
+function capasList() {
+  return [["zonas", "🎨 Zonas (color por barrio)"], ["pts", "📍 Reportes de vecinos"],
+    ...(ARBOL_ON ? [["arboles", "🌳 Árboles caídos"]] : []), ...(AYUDA_ON ? [["ayuda", "🤝 Puntos de ayuda"]] : [])];
+}
+const capaOn = (k) => (k === "arboles" ? arbOn : !!CAPAS[k]);
+function paintCapasBtn() {
+  const l = capasList(), on = l.filter(([k]) => capaOn(k)).length, b = $("#capasBtn");
+  b.textContent = on === l.length ? "Ver todo ▾" : on ? "Ver " + on + " de " + l.length + " ▾" : "Todo oculto ▾";
+  b.classList.toggle("part", on > 0 && on < l.length); b.classList.toggle("none", !on);
+  if (!$("#capas").hidden) renderCapas();
+}
+function applyCapas() {
+  view.pts = CAPAS.pts;
+  const set = (ly, on) => (on ? map.hasLayer(ly) || ly.addTo(map) : map.hasLayer(ly) && map.removeLayer(ly));
+  set(layer, CAPAS.zonas); set(ptsLayer, CAPAS.pts); set(ayLayer, CAPAS.ayuda && AYUDA_ON);
+  if (!CAPAS.zonas && popupFeat) map.closePopup();
+  $("#legend").classList.toggle("off", !CAPAS.zonas);
+  CAPAS.arboles = arbOn; ls.set("sb_capas", CAPAS);
+  renderMap(); paintCapasBtn();
+}
+function renderCapas() {
+  const l = capasList(), all = l.every(([k]) => capaOn(k));
+  $("#capas").innerHTML = `<button class="all" role="menuitem" data-capa="*">${all ? "🙈 Ocultar todo" : "👁 Mostrar todo"}</button>` +
+    l.map(([k, t]) => `<button role="menuitemcheckbox" aria-checked="${capaOn(k)}" data-capa="${k}"><span class="ck"></span>${t}</button>`).join("");
+}
+function setCapa(k, on) { if (k === "arboles") { if (arbOn !== on) setArb(on); } else CAPAS[k] = on; }
+function toggleCapas(open) {
+  const m = $("#capas"), b = $("#capasBtn");
+  if (open == null) open = m.hidden;
+  b.setAttribute("aria-expanded", open);
+  if (!open) { m.hidden = true; return; }
+  renderCapas(); m.hidden = false;
+  const r = b.getBoundingClientRect();
+  m.style.top = r.bottom + 6 + "px"; m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px";
+}
+$("#capasBtn").addEventListener("click", (e) => { e.stopPropagation(); toggleCapas(); });
+$("#capas").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const b = e.target.closest("[data-capa]"); if (!b) return;
+  const k = b.dataset.capa, keys = capasList().map(([x]) => x);
+  if (k === "*") { const all = keys.every(capaOn); keys.forEach((x) => setCapa(x, !all)); } else setCapa(k, !capaOn(k));
+  applyCapas();
 });
+document.addEventListener("click", () => { if (!$("#capas").hidden) toggleCapas(false); });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#capas").hidden) { toggleCapas(false); $("#capasBtn").focus(); } });
+$(".filters").addEventListener("scroll", () => toggleCapas(false), { passive: true });
+addEventListener("resize", () => toggleCapas(false));
 
 /* ---------- layout: separar el mapa de la barra superior ---------- */
 var TOPPAD = 180;
@@ -676,7 +724,7 @@ $("#openList").addEventListener("click", () => { renderList(); openSheet("#sheet
 $("#openReport").addEventListener("click", () => { resetForm(); openSheet("#sheetReport"); });
 
 /* ---------- formulario de reporte ---------- */
-if (ARBOL_ON) { document.getElementById("ptsBtn").insertAdjacentHTML("afterend", '<button class="chip" id="arbChip" aria-pressed="false">Árboles</button>'); }
+if (ARBOL_ON) { document.getElementById("capasBtn").insertAdjacentHTML("afterend", '<button class="chip" id="arbChip" aria-pressed="false">🌳 Árboles</button>'); }
 if (!ARBOL_ON) { const q = document.getElementById("qArbol"); if (q) q.remove(); const d = document.querySelector('[data-dl="arboles-csv"]'); if (d) d.remove(); }
 const form = { lat: null, lng: null, barrio: null, luz: null, agua: null, nivel: null, operadora: null, desde: null, arbol: null };
 $("#desdeSel").innerHTML = DESDE.map((d) => `<button data-d="${d.k}" aria-pressed="false">${esc(d.t)}</button>`).join("");
@@ -1378,6 +1426,8 @@ const zoomCls = () => $("#map").classList.toggle("showlabels", map.getZoom() >= 
 map.on("zoomend", zoomCls);
 map.fitBounds(layer.getBounds(), { paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80] });
 zoomCls();
+if (ARBOL_ON && CAPAS.arboles) setArb(true); else CAPAS.arboles = false;
+applyCapas();
 render();
 load().then(() => { if (!POLL) store.subscribe(); retryPending(); });
 setTimeout(() => { if (!DEMO && !lastLoad) { slowLoad = true; renderLive(); } }, 12000);

@@ -129,8 +129,8 @@ const Supa = {
         if (STATS) { STATS.reportes++; STATS.ultima_hora++; if (!reports.has(p.new.device_id)) STATS.vecinos++; }
         upsert(p.new); scheduleRender();
       })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "puntos" }, (p) => { addPunto(p.new); if (STATS) STATS.puntos++; renderAyuda(); })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "puntos_votos" }, (p) => { addVoto(p.new); renderAyuda(); })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "puntos" }, (p) => { if (!AYUDA_ON) return; addPunto(p.new); if (STATS) STATS.puntos++; renderAyuda(); })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "puntos_votos" }, (p) => { if (!AYUDA_ON) return; addVoto(p.new); renderAyuda(); })
       .subscribe((st) => setStatus(st === "SUBSCRIBED"));
   },
   async loadPuntos() {
@@ -367,7 +367,7 @@ $("#shareTop").addEventListener("click", async () => {
 });
 function renderStatsBox() {
   if (!STATS) return;
-  $("#statsAll").textContent = `En total: ${fmt(STATS.vecinos)} vecinos, ${fmt(STATS.reportes)} reportes y ${fmt(STATS.puntos)} puntos de ayuda.`;
+  $("#statsAll").textContent = `En total: ${fmt(STATS.vecinos)} vecinos y ${fmt(STATS.reportes)} reportes.` ;
 }
 function onPickBarrio(e) {
   const b = e.target.closest("button[data-id]"); if (!b) return;
@@ -763,7 +763,14 @@ $("#ayList").addEventListener("click", (e) => {
   map.setView([p.lat, p.lng], Math.max(map.getZoom(), 16)); setTimeout(() => openPunto(p.id), 300);
 });
 $("#openAyuda").addEventListener("click", () => { renderAyuda(); openSheet("#sheetAyuda"); });
+const AYUDA_ON = C.PUNTOS_AYUDA !== false;
+if (!AYUDA_ON) {
+  $("#openAyuda").remove();
+  $$('[data-dl^="puntos"]').forEach((b) => b.remove());
+  // los realtime de puntos se ignoran sin dibujar nada
+}
 async function loadPuntos() {
+  if (!AYUDA_ON) return;
   try { const { puntos, votos } = await store.loadPuntos(); PUNTOS.clear(); VOTOS.clear(); puntos.forEach(addPunto); votos.forEach(addVoto); renderAyuda(); }
   catch (e) { console.error(e); }
 }
@@ -976,9 +983,19 @@ zoomCls();
 render();
 load().then(() => { store.subscribe(); retryPending(); });
 loadPuntos(); loadStats();
-setInterval(() => { if (document.visibilityState === "visible") { loadStats(); if (!DEMO) loadPuntos(); } }, 120000);
+// Ahorro de tráfico: con el canal en vivo funcionando, los datos llegan solos.
+// Solo se recarga todo si el canal se cortó (cada 3 min) o como control cada 20 min.
+let lastFull = Date.now();
+setInterval(() => {
+  if (DEMO || document.visibilityState !== "visible") return;
+  const age = Date.now() - lastFull;
+  if ((!live && age > 3 * 60000) || age > 20 * 60000) { lastFull = Date.now(); load(); loadPuntos(); }
+}, 60000);
+setInterval(() => { if (document.visibilityState === "visible") loadStats(); }, 5 * 60000);
 renderClock(); setInterval(renderClock, 60000); updateDock();
 // respaldo por si el canal en vivo se corta: recarga cada 2 minutos
-setInterval(() => { if (!DEMO && document.visibilityState === "visible") load(); }, 120000);
 setInterval(renderLive, 60000);
+document.addEventListener("visibilitychange", () => {
+  if (!DEMO && document.visibilityState === "visible" && Date.now() - lastFull > 10 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadStats(); }
+});
 })();

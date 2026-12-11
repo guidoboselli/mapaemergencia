@@ -20,6 +20,9 @@ window.CONFIG = {
   CORTE_INICIO: "2026-12-08T21:00:00-03:00",
   CORTE_ETIQUETA: "el martes 21 h",
 
+  // Puntos de ayuda (locales con internet, carga, agua…). false = oculto
+  PUNTOS_AYUDA: false,
+
   // Operadoras que se pueden elegir
   OPERADORAS: ["Tigo", "Personal", "Claro"],
   // Colores de cada operadora (solo identidad; la calidad de señal usa el semáforo)

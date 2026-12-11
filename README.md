@@ -21,7 +21,7 @@ Los datos son abiertos y se pueden descargar.
 - **Funciona con señal intermitente:** si no hay conexión, el reporte se guarda en el teléfono y se envía solo cuando vuelve la señal.
 - **Semáforo por barrio:** estado general o un servicio a la vez, con filtro por operadora y cuántos siguen sin luz desde el corte general o tuvieron cortes de nuevo.
 - **Contador:** horas desde el inicio del corte general (se configura en `config.js`).
-- **Puntos de ayuda:** locales y vecinos cargan lo que ofrecen (internet/Starlink, carga de celulares, agua, comida, baño, refugio). Los demás confirman "sigue activo" o "ya no está"; un punto sin confirmar en 48 h desaparece del mapa.
+- **Puntos de ayuda (desactivado por ahora, se activa con `PUNTOS_AYUDA: true` en `config.js`):** locales y vecinos cargan lo que ofrecen (internet/Starlink, carga de celulares, agua, comida, baño, refugio). Los demás confirman "sigue activo" o "ya no está"; un punto sin confirmar en 48 h desaparece del mapa.
 - **Contadores en vivo:** vecinos que reportaron y reportes de la última hora, para mostrar tracción.
 - **Info útil:** teléfonos de emergencia, ANDE, ESSAP y Municipalidad, más consejos de seguridad. Todo se edita en `config.js`.
 - **Datos abiertos:** descargas en CSV y GeoJSON, más API pública.

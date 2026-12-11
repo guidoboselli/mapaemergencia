@@ -62,8 +62,11 @@ create policy "insertar publico" on public.reportes for insert to anon, authenti
 grant select, insert on public.reportes to anon, authenticated;
 
 -- 4) Vista: último reporte de cada dispositivo en las últimas 24 h (lo que usa el mapa)
-create or replace view public.ultimos with (security_invoker = true) as
-  select distinct on (device_id) *
+drop view if exists public.ultimos;
+create view public.ultimos with (security_invoker = true) as
+  select distinct on (device_id)
+         id, created_at, device_id, lat, lng, barrio_id, luz, agua, senal, senal_nivel,
+         operadora, sin_luz_desde, recorte
   from public.reportes
   where created_at > now() - interval '24 hours'
   order by device_id, created_at desc;
@@ -191,3 +194,10 @@ select created_at, barrio_id, 'senal',
   from r where senal_ant is not null and senal_nivel <> senal_ant;
 
 grant select on public.cambios to anon, authenticated;
+
+-- =====================================================================
+--  PRIVACIDAD: los comentarios no son públicos
+-- =====================================================================
+revoke select on public.reportes from anon, authenticated;
+grant select (id, created_at, device_id, lat, lng, barrio_id, luz, agua, senal, senal_nivel,
+              operadora, sin_luz_desde, recorte) on public.reportes to anon, authenticated;

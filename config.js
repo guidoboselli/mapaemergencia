@@ -13,6 +13,14 @@ window.CONFIG = {
   // clave "anon public" (es pública por diseño; la seguridad está en las reglas de supabase.sql)
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndobGx2cHN1ZmJod3lldGhnZ2tmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5OTAxMjUsImV4cCI6MjExMjU2NjEyNX0.1OMxtvzHwoYBLfFUZHIa-kqmTCVZCHOM_3rXXBUKZ7Y",
 
+  // Aviso manual arriba del mapa (dejá "" para no mostrar nada). Ej: "ANDE informa: 60% repuesto en zona sur"
+  AVISO: "",
+
+  // Modo liviano: en vez del canal "en vivo" de Supabase (pesado con miles de personas),
+  // cada navegador pide solo los reportes nuevos cada POLL_SEGUNDOS. Recomendado con mucho tráfico.
+  TIEMPO_REAL: false,
+  POLL_SEGUNDOS: 60,
+
   // Mínimo de reportes para pintar un barrio (con menos queda en gris)
   MIN_REPORTES: 3,
 

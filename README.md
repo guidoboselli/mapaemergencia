@@ -1,148 +1,45 @@
 # Mapa de emergencia · Asunción
 
-**🌐 Sitio en vivo: https://mapaemergencia.org**
+**👉 https://mapaemergencia.org**
 
-> Iniciativa ciudadana independiente. No es un sitio oficial del gobierno, la Municipalidad, ANDE ni ESSAP.
-> Código: https://github.com/guidoboselli/mapaemergencia
+Un mapa para saber, entre todos, qué barrios de Asunción siguen sin luz, sin agua o sin señal. Cada vecino cuenta cómo está en su casa y el mapa arma una foto en tiempo real de la ciudad: qué barrios están peor, cuáles se van recuperando y cuánta gente sigue esperando.
 
-Mapa colaborativo en tiempo real. Los vecinos marcan su ubicación y responden si tienen **luz** y **agua**, y cómo está su **señal de celular** (buena, va y viene, o sin señal) con su operadora: Tigo, Personal o Claro. Cada uno de los 68 barrios de Asunción se pinta como un semáforo:
+Es una **iniciativa ciudadana**: no es un sitio oficial, no tiene fines de lucro y todo lo que hay acá, el código y los datos, es abierto.
 
-- **Rojo:** crítico.
-- **Amarillo:** complicado.
-- **Verde:** mayormente bien.
-- **Gris:** todavía hay menos de 3 reportes.
+---
 
-Los datos son abiertos y se pueden descargar.
+## Cómo se usa
 
-## Qué incluye
+1. Entrá a **mapaemergencia.org** desde el celular.
+2. Tocá **Reportar**, marcá dónde estás y contá si tenés **luz**, **agua** y **señal**. Tarda menos de un minuto y no hace falta registrarse.
+3. Cuando algo cambie, por ejemplo que volvió la luz, tocá **Actualizar** y avisalo con un toque. Si tus vecinos reportan cambios, la app te va a preguntar si a vos también te pasó.
 
-- **Reporte en un minuto:** ubicación (GPS o tocando el mapa), luz, desde cuándo sin luz, agua, señal (buena / va y viene / sin señal), operadora y un comentario opcional.
-- **Actualización rápida:** con un toque se avisa "volvió la luz", "se cortó el agua", "volvió la señal" o "sigo igual". Cuenta solo el último estado de cada vecino.
-- **Aviso "¿cambió algo en tu zona?":** si los vecinos de tu barrio reportan algo distinto a tu último estado (por ejemplo, que volvió la luz), o si tu reporte tiene más de 4 h, aparece un aviso para actualizar con un toque.
-- **Progreso en tiempo real:** compara cada reporte con el anterior del mismo vecino y cuenta cuántos avisaron que volvió (o se cortó) la luz, el agua o la señal. En Resumen se ve un gráfico por hora y los barrios que más mejoran; también se descarga en CSV y se consulta por API (`/rest/v1/cambios`).
-- **Árboles caídos:** botón en Info que marca el lugar exacto y abre el WhatsApp oficial de la Municipalidad con la ubicación.
-- **Funciona con señal intermitente:** si no hay conexión, el reporte se guarda en el teléfono y se envía solo cuando vuelve la señal.
-- **Semáforo por barrio:** estado general o un servicio a la vez, con filtro por operadora y cuántos siguen sin luz desde el corte general o tuvieron cortes de nuevo.
-- **Contador:** horas desde el inicio del corte general (se configura en `config.js`).
-- **Puntos de ayuda (desactivado por ahora, se activa con `PUNTOS_AYUDA: true` en `config.js`):** locales y vecinos cargan lo que ofrecen (internet/Starlink, carga de celulares, agua, comida, baño, refugio). Los demás confirman "sigue activo" o "ya no está"; un punto sin confirmar en 48 h desaparece del mapa.
-- **Contadores en vivo:** vecinos que reportaron y reportes de la última hora, para mostrar tracción.
-- **Info útil:** teléfonos de emergencia, ANDE, ESSAP y Municipalidad, más consejos de seguridad. Todo se edita en `config.js`.
-- **Datos abiertos:** descargas en CSV y GeoJSON, más API pública.
+Cada barrio se pinta como un semáforo:
 
-## Dónde se aloja
+- 🔴 **Rojo:** la mayoría de los vecinos no tiene los servicios.
+- 🟡 **Amarillo:** situación complicada o mezclada.
+- 🟢 **Verde:** la mayoría está bien.
+- ⚪ **Gris:** todavía hay pocos reportes. ¡Sumá el tuyo!
 
-| Parte | Servicio | Costo |
-|---|---|---|
-| Página web | Cloudflare (Workers, archivos estáticos) con el dominio mapaemergencia.org. También funciona en Netlify o GitHub Pages | Gratis (dominio ~10 USD/año) |
-| Base de datos y tiempo real | Supabase (São Paulo) | Gratis (200 conexiones en vivo); en plan Pro, ~10 USD/mes por proyecto y 500 conexiones |
-| Código | Repositorio público en GitHub | Gratis |
+En **Barrios** vas a ver el resumen de la ciudad, los barrios más críticos y el **progreso**: cuántos vecinos avisaron que volvió la luz o el agua, hora por hora.
 
-## 1. Probar (sin publicar nada)
+> ⚠️ **Esto no es un servicio de emergencias.** Reportar acá no avisa a nadie. Ante una emergencia, llamá al **911**. Para reclamos de luz, ANDE atiende en el **160**.
 
-Abrí `index.html` con doble clic en la computadora. Arranca en **modo prueba**: los reportes se guardan solo en ese navegador. Tocá **"Datos de ejemplo"** para ver el semáforo con datos inventados, y **"Borrar"** para limpiarlos.
+## Los datos son de todos
 
-Para probarlo en el celular con GPS real, el GPS exige HTTPS. Lo más rápido es arrastrar la carpeta a **https://app.netlify.com/drop**. Te da un link aleatorio que nadie conoce y que sigue en modo prueba.
+Los reportes son **anónimos**: no pedimos nombre ni teléfono, y la ubicación se guarda aproximada. Se publican como **datos abiertos** (licencia CC BY 4.0) para que cualquiera pueda usarlos: vecinos, periodistas, investigadores, ANDE, ESSAP o la Municipalidad.
 
-## 2. Activar la base de datos (Supabase, gratis, ~5 min)
+Desde el mapa, en **Barrios → Datos abiertos**, se descargan en planillas (CSV, se abren en Excel) o en formato de mapa (GeoJSON, para QGIS). También hay una API pública: los detalles están en [TECNICO.md](TECNICO.md).
 
-1. Creá una cuenta en https://supabase.com y hacé clic en **New project**. Elegí la región **São Paulo**, que es la más cercana.
-2. Entrá en **SQL Editor → New query**, pegá todo el contenido de `supabase.sql` y tocá **Run**.
-3. En **Project Settings → API**, copiá la **Project URL** y la clave **anon public**.
-4. Pegá esos dos valores en `config.js`.
-5. Publicá la carpeta: en Cloudflare, **Workers & Pages → Create application → Upload your static files** (o en Netlify Drop). Listo: está en vivo.
+Son reportes de vecinos, **sin verificar**. Sirven para ver tendencias y ayudar a priorizar, no reemplazan la información oficial.
 
-> La clave `anon` es pública por diseño. La seguridad está en `supabase.sql`: cualquiera puede **leer** y **agregar** reportes, pero nadie puede editar ni borrar desde la web.
+## Cómo ayudar
 
-## Lanzamiento: que arranque con datos reales
-
-Un mapa vacío no convence a nadie. Antes de difundirlo:
-
-1. **Sembrar con gente real:** 20 o 30 conocidos de distintos barrios reportan su situación el mismo día. Con 3 reportes, un barrio ya toma color.
-2. **Cargar 5 a 10 puntos de ayuda verificados:** locales con Starlink, parroquias, clubes. Llamalos antes para confirmar.
-3. **Difundir barrio por barrio:** grupos de WhatsApp vecinales, comisiones vecinales y parroquias. Ayudan el botón **Compartir** de arriba a la derecha y el de WhatsApp que aparece después de cada reporte.
-4. **Mostrarlo a quienes deciden:** prensa local, Municipalidad y SEN. El resumen por barrio en CSV es lo que más les sirve.
-
-Mientras haya menos de 25 vecinos, el contador dice "¡Sumate!" en lugar de mostrar números chicos.
-
-## 3. Datos abiertos
-
-**Desde la web:** abrí **Barrios** (pantalla Resumen) y bajá hasta **Datos abiertos**. Ahí se descargan:
-
-| Archivo | Contenido |
-|---|---|
-| Resumen por barrio (CSV) | Una fila por barrio con estos datos: población (Censo 2022), reportes, % sin luz, % sin agua, % sin señal, señal por operadora, índice crítico y estado |
-| Barrios con estado (GeoJSON) | Lo mismo, con los polígonos, para QGIS o ArcGIS |
-| Todos los reportes (CSV / GeoJSON) | El historial completo, un reporte por fila |
-| Puntos de ayuda (CSV / GeoJSON) | Cada punto con lo que ofrece, su estado actual y sus confirmaciones |
-
-Los CSV usan `;` y UTF-8, así que se abren directo en Excel en español.
-
-**Por API (Power BI, Python, R, Excel → Datos → Desde web):**
-
-```
-GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/reportes?select=*&order=created_at.desc
-GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/puntos?select=*
-GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/estadisticas
-GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/cambios?select=*
-Header: apikey: (la clave SUPABASE_ANON_KEY que está en config.js; es pública)
-```
-
-Admite filtros, por ejemplo `&barrio_id=eq.0000067` o `&created_at=gte.2026-12-11T00:00:00Z`. Devuelve 1000 filas por pedido: para más, usá el encabezado `Range: 1000-1999`.
-
-**Campos:** `created_at` (UTC), `lat` / `lng` (redondeados a ~100 m), `barrio_id` (código INE), `luz`, `agua`, `senal` (tiene algo de señal), `senal_nivel` (0 sin · 1 va y viene · 2 buena), `operadora`, `sin_luz_desde` (inicio del corte general, si sigue sin luz desde entonces), `recorte` (volvió la luz y se cortó otra vez), `nota`, `device_id` (identificador aleatorio y anónimo del navegador).
-
-**Importante:** son reportes de vecinos, anónimos y no verificados. Sirven para ver tendencias y priorizar, no reemplazan la información oficial de ANDE o ESSAP.
-
-**Licencia de los datos:** CC BY 4.0. Límites de barrios: INE, Censo 2022.
-
-## Cómo se calcula el semáforo
-
-- Cuenta solo el **último reporte de cada dispositivo** dentro del período elegido: 3, 6, 12 o 24 horas.
-- Problemas de señal = (sin señal + ½ × va y viene) / reportes.
-- Índice crítico = 50% × (sin luz) + 35% × (sin agua) + 15% × (problemas de señal).
-- Umbrales: 60% o más es rojo, de 30% a 59% es amarillo, menos de 30% es verde.
-- Con menos de 3 reportes, el barrio queda en gris.
-- Los filtros **Luz**, **Agua** y **Señal** (con filtro por operadora) pintan cada indicador por separado.
-
-Podés ajustar el mínimo de reportes y las operadoras en `config.js`.
-
-## Señal intermitente
-
-Si al enviar no hay conexión, el reporte queda guardado en el teléfono. Se reenvía solo cuando vuelve la señal: cada 30 segundos y al reconectar.
-
-La app pesa ~350 KB la primera vez. Después, el navegador la guarda en caché.
-
-No se pregunta por 3G/4G ni por barritas, porque la gente no lo sabe con certeza y varía de un teléfono a otro. "Va y viene" capta lo que importa.
-
-## Privacidad y antiabuso
-
-- No se piden nombre ni teléfono, y la ubicación se guarda redondeada.
-- Cada dispositivo puede reportar como máximo 1 vez por minuto (la app encola los toques rápidos y los manda juntos).
-- La hora la pone el servidor.
-- Freno general: si entran más de 400 reportes en un minuto (por ejemplo, un ataque con un script), los nuevos se rechazan hasta que baje. Para instalaciones existentes: correr `supabase-parche-1.sql` y `supabase-parche-2.sql` (vista de cambios de estado).
-- Los comentarios tienen un máximo de 140 caracteres y se muestran escapados (no se puede inyectar código).
-- **Moderación:** si alguien carga basura, borrala en Supabase → Table Editor → `reportes`.
-
-## Cómo contribuir
-
-El proyecto es abierto: cualquiera puede proponer mejoras.
-
-- Abrí un *issue* con la idea o el problema.
-- Hacé un *fork*, cambiá lo que quieras y mandá un *pull request*.
-- No hace falta compilar nada: son archivos HTML y JS planos. Para probar, abrí `index.html` en el navegador.
-- Si cambiás la base de datos, actualizá `supabase.sql`.
-
-## Archivos
-
-- `index.html` y `app.js`: la app, sin frameworks y liviana para datos móviles.
-- `config.js`: lo único que tenés que editar.
-- `barrios.js`: los 68 barrios de Asunción, simplificados (43 KB). Fuente: INE, Censo 2022.
-- `favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`, `icon-512.png`, `og.png`: ícono y vista previa al compartir el link.
-- `vendor/`: Leaflet 1.9.4 y supabase-js 2.45.4, incluidos para no depender de otros servidores.
-- `supabase.sql`: tablas de reportes y puntos de ayuda, permisos, antiabuso, vistas (`ultimos`, `estadisticas`) y tiempo real.
-
-El fondo del mapa usa teselas de © OpenStreetMap, con respaldo de OSM Humanitario (HOT). El código es libre (MIT).
+- **Reportá y compartí el link** en el grupo de WhatsApp de tu barrio. Un barrio necesita al menos 3 reportes para tomar color.
+- **Actualizá tu estado** cuando algo cambie: así sabemos cómo avanza la reposición.
+- **¿Sabés programar?** El código es libre (MIT). Proponé mejoras con un *issue* o un *pull request*. Empezá por [TECNICO.md](TECNICO.md).
+- **¿Querés hacerlo en otra ciudad?** Está pensado para copiarse: [TECNICO.md](TECNICO.md) explica cómo armarlo en una tarde.
 
 ## Contacto
 
-¿Encontraste un error, un dato equivocado o tenés una idea? Abrí un *issue* en https://github.com/guidoboselli/mapaemergencia/issues.
+¿Viste un error o tenés una sugerencia? Escribinos en [Issues](https://github.com/guidoboselli/mapaemergencia/issues).

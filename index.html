@@ -55,6 +55,8 @@ button{cursor:pointer}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--nd);flex:none}
 .dot.on{background:#3ddc84;box-shadow:0 0 0 0 #3ddc8488;animation:pulse 2s infinite}
 @keyframes pulse{70%{box-shadow:0 0 0 7px #3ddc8400}100%{box-shadow:0 0 0 0 #3ddc8400}}
+.aviso{background:#fde8ea;color:#7a1020;font-size:13.5px;line-height:1.4;padding:8px 14px;border-bottom:1px solid #f5c2c9}
+.aviso.man{background:#e8f0fe;color:#123a7a;border-bottom-color:#c3d4f7}
 .demo{display:none;background:#fff4cc;color:#4a3800;font-size:13px;padding:5px 10px;gap:6px;align-items:center;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}
 .demo.show{display:flex}.demo>*{flex:none}
 .demo button{background:none;border:1px solid #8a6d00;border-radius:6px;padding:3px 8px;font-size:13px;color:#4a3800}
@@ -75,6 +77,8 @@ button{cursor:pointer}
   <button class="info" id="shareTop" aria-label="Compartir el mapa"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="16" cy="5" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="11" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="17" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.3 9.8l5.4-3.2M8.3 12.2l5.4 3.2" stroke="currentColor" stroke-width="2"/></svg><span>Compartir</span></button>
 </header>
 <div id="chrome" style="position:fixed;z-index:999;left:0;right:0">
+  <div class="aviso" id="avisoDb" hidden role="status"><b>Mucha demanda:</b> estamos ampliando el mapa y en unos minutos vuelve a mostrar datos. Si reportás ahora, tu reporte se guarda y se envía solo.</div>
+  <div class="aviso man" id="avisoMan" hidden role="status"></div>
   <div class="demo" id="demo"><b>Prueba:</b> <span>datos solo en este equipo</span>
     <button id="demoSeed">Datos de ejemplo</button><button id="demoClear">Borrar</button></div>
   <nav class="filters" aria-label="Qué mostrar">
@@ -87,7 +91,7 @@ button{cursor:pointer}
     <span id="ops"></span>
     <span class="sep"></span>
     <select id="win" aria-label="Período">
-      <option value="3">Últimas 3 h</option><option value="6" selected>Últimas 6 h</option>
+      <option value="0.5">Últimos 30 min</option><option value="1">Última hora</option><option value="3" selected>Últimas 3 h</option><option value="6">Últimas 6 h</option>
       <option value="12">Últimas 12 h</option><option value="24">Últimas 24 h</option>
     </select>
   </nav>
@@ -207,7 +211,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .done h3{margin:8px 0 4px;font-size:20px}
 .done p{color:var(--mut);margin:0 0 16px}
 .wa{background:#1fa855;color:#fff;width:100%;text-decoration:none}
-.privacy{font-size:12.5px;color:var(--mut);margin:12px 0 0}
+.privacy{font-size:12.5px;color:var(--mut);margin:12px 0 0}.privacy a{color:var(--acc)}.privacy b{color:var(--ink)}
 </style>
 <section class="sheet" id="sheetReport" aria-labelledby="hReport" role="dialog" aria-modal="true">
   <div class="grab"></div>
@@ -232,11 +236,11 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
     <div class="q"><span>¿Tenés agua?</span><div class="yn" data-q="agua"><button data-v="1" aria-pressed="false">Sí, tengo</button><button data-v="0" aria-pressed="false">No tengo</button></div></div>
     <div class="q"><span>¿Cómo está tu señal de celular?</span><div class="yn y3" data-q="nivel"><button data-v="2" aria-pressed="false">Buena</button><button data-v="1" aria-pressed="false">Va y viene</button><button data-v="0" aria-pressed="false">Sin señal</button></div>
       <div style="font-size:14px;color:var(--mut);margin:10px 0 0">Tu operadora:</div><div class="opsel" id="opsel" role="group" aria-label="Operadora" style="margin-top:6px"></div></div>
-    <div class="q"><span>Comentario <small style="font-weight:400;color:var(--mut)">(opcional)</small></span>
+    <div class="q"><span>Comentario <small style="font-weight:400;color:var(--mut)">(opcional · no se publica, lo leen solo los organizadores)</small></span>
       <textarea id="nota" maxlength="140" placeholder="Ej: cable caído en la esquina, cortaron el agua a las 8…"></textarea><div class="cnt"><span id="cnt">0</span>/140</div></div>
     <div class="err" id="err" role="alert"></div>
     <button class="btn primary send" id="sendBtn">Enviar reporte</button>
-    <p class="privacy">No pedimos nombre ni teléfono. Tu ubicación se guarda redondeada (~100 m). Podés volver a reportar cuando cambie tu situación: cuenta solo tu último reporte.</p>
+    <p class="privacy">Anónimo: no pedimos nombre ni teléfono y la ubicación se guarda aproximada. <a href="terminos.html" target="_blank" rel="noopener">Términos</a><br><b>¿Emergencia? Llamá al 911.</b> Este mapa no avisa a ninguna autoridad.</p>
   </div>
   <div class="done" id="doneWrap" hidden>
     <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="#1f9d55"/><path d="M17 29l7 7 15-16" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>

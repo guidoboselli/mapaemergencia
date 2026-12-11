@@ -126,7 +126,7 @@ const Supa = {
     const since = new Date(Date.now() - 24 * 3600e3).toISOString();
     const out = [];
     for (let from = 0; from < 50000; from += 1000) {
-      const { data, error } = await sb.from("ultimos").select("device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,nota,sin_luz_desde,recorte,created_at")
+      const { data, error } = await sb.from("ultimos").select("device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,sin_luz_desde,recorte,created_at")
         .gte("created_at", since).order("created_at", { ascending: false }).range(from, from + 999);
       if (error) throw error;
       out.push(...data);
@@ -135,15 +135,17 @@ const Supa = {
     return out;
   },
   async insert(r) {
-    let error;
-    try { ({ error } = await sb.from("reportes").insert(r)); }
+    let error, status;
+    try { ({ error, status } = await sb.from("reportes").insert(r)); }
     catch (x) { throw Object.assign(new Error("Sin conexión"), { offline: true }); }
-    if (error && (!navigator.onLine || /fetch|network|Failed/i.test(error.message || ""))) throw Object.assign(new Error("Sin conexión"), { offline: true });
-    if (error) {
-      if (/minut/i.test(error.message)) throw Object.assign(new Error("Ya reportaste hace poco."), { cooldown: true });
-      throw new Error("No se pudo enviar. Revisá tu conexión e intentá de nuevo.");
-    }
-    return { ...r, created_at: new Date().toISOString() };
+    if (!error) return { ...r, created_at: new Date().toISOString() };
+    const msg = error.message || "";
+    if (/minut/i.test(msg)) throw Object.assign(new Error("Ya reportaste hace poco."), { cooldown: true });
+    // sin conexión, base caída o saturada (5xx, timeout): se guarda y se reintenta solo
+    if (!navigator.onLine || !status || status >= 500 || status === 408 || status === 429 || /fetch|network|Failed|timeout|upstream/i.test(msg))
+      throw Object.assign(new Error("Sin conexión"), { offline: true });
+    console.error("insert", status, error);
+    throw new Error("No se pudo enviar (código " + (error.code || status) + "). Probá de nuevo en un rato.");
   },
   subscribe() {
     sb.channel("reportes-live")
@@ -176,6 +178,11 @@ const Supa = {
     return { ...v, created_at: new Date().toISOString() };
   },
   async stats() { const { data, error } = await sb.from("estadisticas").select("*").single(); if (error) throw error; return data; },
+  async loadNuevos(sinceIso) {
+    const { data, error } = await sb.from("reportes").select("device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,sin_luz_desde,recorte,created_at")
+      .gt("created_at", sinceIso).order("created_at", { ascending: true }).limit(1000);
+    if (error) throw error; return data;
+  },
   async loadCambios() {
     const since = new Date(Date.now() - 24 * 3600e3).toISOString();
     const { data, error } = await sb.from("cambios").select("created_at,barrio_id,servicio,cambio").gte("created_at", since).order("created_at", { ascending: false }).limit(20000);
@@ -186,15 +193,48 @@ const store = DEMO ? Demo : Supa;
 if (!DEMO) sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
 
 /* ---------- estado de la vista ---------- */
-const view = { mode: "general", op: "", hours: 6, pts: true, sort: "crit", col: "" };
+const view = { mode: "general", op: "", hours: 3, pts: true, sort: "crit", col: "" };
 let live = false, lastLoad = null;
 function setStatus(on) { live = on; renderLive(); }
+// aviso automático: aparece si la base no responde y se va solo cuando vuelve
+function renderAvisos() {
+  const down = !DEMO && loadErr;
+  if ($("#avisoDb").hidden === !down) return;
+  $("#avisoDb").hidden = !down;
+}
+if (C.AVISO) { $("#avisoMan").textContent = C.AVISO; $("#avisoMan").hidden = false; }
+const POLL = !DEMO && C.TIEMPO_REAL === false;
+let lastPoll = 0, loadErr = false;
+const agoShort = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? "recién" : "hace " + Math.round(s / 60) + " min"; };
+// modo liviano: trae solo lo nuevo desde el último reporte visto
+let polling = false;
+async function pollNuevos() {
+  if (!POLL || polling || document.visibilityState !== "visible" || !lastLoad) return;
+  polling = true;
+  try {
+    let max = 0; for (const r of reports.values()) { const t = new Date(r.created_at).getTime(); if (t > max) max = t; }
+    const since = new Date((max || Date.now() - 3600e3) - 1000).toISOString();
+    const rows = await store.loadNuevos(since);
+    for (const r of rows) {
+      const prev = reports.get(r.device_id);
+      if (prev && prev.created_at >= r.created_at) continue;
+      if (STATS) { STATS.reportes++; if (!prev) STATS.vecinos++; }
+      trackChange(prev, r); upsert(r);
+    }
+    lastPoll = Date.now(); loadErr = false;
+    if (rows.length) scheduleRender(); else renderLive();
+  } catch (e) { console.error(e); loadErr = true; renderLive(); }
+  finally { polling = false; }
+}
 let STATS = null;
+const perTxt = () => (view.hours < 1 ? "los últimos " + Math.round(view.hours * 60) + " min" : view.hours === 1 ? "la última hora" : "las últimas " + view.hours + " h");
+const perShort = () => (view.hours < 1 ? Math.round(view.hours * 60) + " min" : view.hours + " h");
 const fmt = (n) => Number(n || 0).toLocaleString("es-PY");
 function renderLive() {
+  try { renderAvisos(); } catch (e) {}
   $("#liveDot").classList.toggle("on", live);
   // si el canal en vivo está lleno o caído pero los datos cargan, se actualiza cada pocos minutos
-  const pre = live ? (DEMO ? "Prueba" : "En vivo") : lastLoad ? "Se actualiza cada 3 min" : "Conectando…";
+  const pre = live ? (DEMO ? "Prueba" : "En vivo") : lastLoad ? (POLL ? "Actualizado " + agoShort(lastPoll || lastLoad) : "Se actualiza cada 3 min") : loadErr ? "Reconectando…" : "Conectando…";
   if (!STATS) { $("#liveTxt").textContent = pre; return; }
   $("#liveTxt").textContent = STATS.vecinos < 25
     ? pre + " · " + fmt(STATS.vecinos) + " vecinos reportaron. ¡Sumate!"
@@ -263,7 +303,7 @@ function wireTiles(l) {
 }
 wireTiles(base); base.addTo(map);
 const REPO = /^https:\/\//.test(C.REPO_URL || "") ? C.REPO_URL : "";
-map.attributionControl.setPrefix("Iniciativa ciudadana" + (REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""));
+map.attributionControl.setPrefix("Iniciativa ciudadana · <a href=\"terminos.html\" target=\"_blank\" rel=\"noopener\">Términos</a>" + (REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""));
 L.control.zoom({ position: "topright" }).addTo(map);
 let AGG = aggregate();
 const layer = L.geoJSON(window.BARRIOS, {
@@ -284,13 +324,12 @@ function popupHtml(f) {
   const cut = Date.now() - view.hours * 3600e3;
   const cb = CAMBIOS.filter((c) => c.barrio_id === f.properties.id && c.servicio === "luz" && new Date(c.created_at).getTime() >= cut);
   const v1 = cb.filter((c) => c.cambio === "volvio").length, v0 = cb.length - v1;
-  const crow = v1 || v0 ? `<tr><td>Cambios de luz (${view.hours} h)</td><td><span style="color:#1f9d55">▲ ${v1} volvió</span> · <span style="color:#d7263d">▼ ${v0} se cortó</span></td></tr>` : "";
+  const crow = v1 || v0 ? `<tr><td>Cambios de luz (${perShort()})</td><td><span style="color:#1f9d55">▲ ${v1} volvió</span> · <span style="color:#d7263d">▼ ${v0} se cortó</span></td></tr>` : "";
   const hrow = crow + (a.hmed != null ? `<tr><td>Sin luz desde el corte</td><td>${a.hrs.length} vecinos</td></tr>` : "") +
     (a.rec ? `<tr><td>Volvió y se cortó otra vez</td><td>${a.rec} vecino${a.rec > 1 ? "s" : ""}</td></tr>` : "");
   return `<div class="pp"><h3>${esc(f.properties.nombre)}</h3>
-    <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : "Sin reportes en las últimas " + view.hours + " h"}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}</div>
+    <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : "Sin reportes en " + perTxt()}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}</div>
     ${a.n ? `<table>${rows.map(([t, x, n]) => `<tr><td>${t}</td><td>${pct(x / n)} (${x}/${n})</td></tr>`).join("")}${hrow}${opRows}</table>` : ""}
-    ${a.notes.slice(0, 3).map((r) => `<div class="note">${esc(r.nota)} <span style="color:#777">· ${ago(r.created_at)}</span></div>`).join("")}
   </div>`;
 }
 let popupFeat = null;
@@ -344,7 +383,7 @@ function renderList() {
   const inAsu = all.filter((r) => BY_ID[r.barrio_id]);
   const sinLuz = inAsu.length ? inAsu.filter((r) => !r.luz).length / inAsu.length : null;
   $("#stats").innerHTML = `
-    <div class="stat"><b>${fmt(all.length)}</b><span>vecinos con reporte (${view.hours} h)</span></div>
+    <div class="stat"><b>${fmt(all.length)}</b><span>vecinos con reporte (${perShort()})</span></div>
     <div class="stat"><b style="color:${COL.bad}">${red}</b><span>barrios en rojo</span></div>
     <div class="stat"><b>${sinLuz == null ? "–" : pct(sinLuz)}</b><span>vecinos sin luz</span></div>`;
   const q = $("#q").value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
@@ -392,7 +431,7 @@ function renderProgreso() {
   const cut = Date.now() - view.hours * 3600e3;
   const rec = CAMBIOS.filter((c) => new Date(c.created_at).getTime() >= cut);
   const n = (sv, cb) => rec.filter((c) => c.servicio === sv && c.cambio === cb).length;
-  if (!rec.length) { el.innerHTML = `<b>Progreso · últimas ${view.hours} h</b><p class="pe">Todavía no hay cambios de estado. Aparecen cuando un vecino actualiza su reporte (por ejemplo, «volvió la luz»).</p>`; return; }
+  if (!rec.length) { el.innerHTML = `<b>Progreso · ${perTxt()}</b><p class="pe">Todavía no hay cambios de estado. Aparecen cuando un vecino actualiza su reporte (por ejemplo, «volvió la luz»).</p>`; return; }
   const H = 12, h0 = new Date(); h0.setMinutes(0, 0, 0);
   const cols = [];
   for (let i = H - 1; i >= 0; i--) {
@@ -405,7 +444,7 @@ function renderProgreso() {
   const net = {};
   for (const c of rec) if (c.servicio === "luz" && BY_ID[c.barrio_id]) net[c.barrio_id] = (net[c.barrio_id] || 0) + (c.cambio === "volvio" ? 1 : -1);
   const top = Object.entries(net).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  el.innerHTML = `<b>Progreso · últimas ${view.hours} h</b>
+  el.innerHTML = `<b>Progreso · ${perTxt()}</b>
     <div class="pg"><div><span class="pl">Luz</span><span class="up">▲ ${fmt(n("luz", "volvio"))} volvió</span><span class="dn">▼ ${fmt(n("luz", "se_corto"))} se cortó</span></div>
     <div><span class="pl">Agua</span><span class="up">▲ ${fmt(n("agua", "volvio"))} volvió</span><span class="dn">▼ ${fmt(n("agua", "se_corto"))} se cortó</span></div>
     <div><span class="pl">Señal</span><span class="up">▲ ${fmt(n("senal", "mejoro"))} mejoró</span><span class="dn">▼ ${fmt(n("senal", "empeoro"))} empeoró</span></div></div>
@@ -462,7 +501,7 @@ $("#ops").addEventListener("click", (e) => {
   $$("[data-op]").forEach((x) => x.setAttribute("aria-pressed", x === b));
   render();
 });
-$("#win").addEventListener("change", (e) => { view.hours = +e.target.value; render(); });
+$("#win").addEventListener("change", (e) => { view.hours = parseFloat(e.target.value) || 3; render(); });
 $("#ptsBtn").addEventListener("click", (e) => {
   view.pts = !view.pts; e.currentTarget.setAttribute("aria-pressed", view.pts);
   view.pts ? ptsLayer.addTo(map) : ptsLayer.remove(); renderMap();
@@ -737,7 +776,7 @@ function nudgeCheck() {
     n = { id: "luz0", t: `Vecinos ${zona} reportan cortes de luz. ¿Vos seguís con luz?`, yes: ["same", "Sí, tengo luz"], no: ["luz0", "Se me cortó"] };
   else if (!mine.agua && cnt((r) => r.agua) >= 2 && share((r) => r.agua) >= 0.4)
     n = { id: "agua1", t: `Vecinos ${zona} avisan que volvió el agua. ¿A vos también?`, yes: ["agua1", "Sí, volvió"], no: ["same", "No, sigo igual"] };
-  else if (hoursSince(mine.created_at) >= 4)
+  else if (hoursSince(mine.created_at) >= 2)
     n = { id: "old", t: `Tu último reporte fue ${ago(mine.created_at)}. ¿Cambió algo?`, yes: ["same", "Sigo igual"], no: ["open", "Sí, actualizar"] };
   if (!n || nudgeShownFor === n.id + mine.created_at) return;
   nudgeShownFor = n.id + mine.created_at;
@@ -937,7 +976,7 @@ function renderInfo() {
     return `<li><span class="t">${esc(it.nombre)}${it.detalle ? `<small>${esc(it.detalle)}</small>` : ""}</span>${act}</li>`;
   }).join("")}</ul>`).join("");
   const tips = (C.CONSEJOS || []).length ? `<h3>Consejos durante el corte</h3><ul class="tips">${C.CONSEJOS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : "";
-  const about = `<div class="about"><b>Iniciativa ciudadana independiente.</b> Este mapa no es un sitio oficial del gobierno, la Municipalidad, ANDE ni ESSAP. Lo arman vecinos voluntarios con reportes anónimos de la gente; los datos son abiertos para que cualquiera, incluidas las autoridades, pueda usarlos.${REPO ? ` <a href="${esc(REPO)}" target="_blank" rel="noopener">Ver el código abierto en GitHub</a>.` : ""}</div>`;
+  const about = `<div class="about"><b>Iniciativa ciudadana independiente</b>, no oficial. Reportes anónimos de vecinos, sin verificar. Código y datos abiertos. <b>Emergencias: 911.</b> <a href="terminos.html" target="_blank" rel="noopener">Términos y privacidad</a>${REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""}.</div>`;
   const arbol = C.ARBOLES_WA ? `<button class="btn arbol" id="arbolBtn"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 20v-6M11 14c-4 0-6-2.5-6-5.2C5 6 7.6 3 11 3s6 3 6 5.8C17 11.5 15 14 11 14z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>¿Árbol caído? Avisá a la Municipalidad<small>Marcás el lugar y se abre WhatsApp con la ubicación</small></span></button>` : "";
   $("#infoBody").innerHTML = about + arbol + groups + tips + `<p class="upd">Números verificados el 11/12/2026. Si algo cambió, avisá a quien administra este mapa.</p>`;
 }
@@ -965,7 +1004,7 @@ const shareUrl = C.SITIO_URL || (location.protocol.startsWith("http") ? location
 $("#waBtn").href = "https://wa.me/?text=" + encodeURIComponent((C.TEXTO_COMPARTIR || "") + " " + shareUrl);
 
 /* ---------- datos abiertos: descargas ---------- */
-const COLS = "id,device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,nota,sin_luz_desde,recorte,created_at";
+const COLS = "id,device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,sin_luz_desde,recorte,created_at";
 async function fetchAll() {
   if (DEMO) return Demo.all();
   const out = [];
@@ -999,7 +1038,7 @@ function reportRow(r) {
   const f = BY_ID[r.barrio_id];
   return { fecha_hora: localIso(r.created_at), barrio_codigo: r.barrio_id || "", barrio: f ? f.properties.nombre : "Fuera de Asunción",
     lat: r.lat, lng: r.lng, luz: yn(r.luz), situacion_luz: r.luz ? "con luz" : r.recorte ? "volvió y se cortó otra vez" : r.sin_luz_desde ? "sin luz desde el corte general" : "sin luz",
-    horas_sin_luz: r.sin_luz_desde && !r.luz ? Math.max(0, Math.round((new Date(r.created_at) - new Date(r.sin_luz_desde)) / 3.6e6)) : "", agua: yn(r.agua), senal: LVL[lvl(r)], operadora: r.operadora || "", nota: r.nota || "", reportante: pseudo(r.device_id) };
+    horas_sin_luz: r.sin_luz_desde && !r.luz ? Math.max(0, Math.round((new Date(r.created_at) - new Date(r.sin_luz_desde)) / 3.6e6)) : "", agua: yn(r.agua), senal: LVL[lvl(r)], operadora: r.operadora || "", reportante: pseudo(r.device_id) };
 }
 function barrioRow(f) {
   const a = AGG[f.properties.id], v = value(a), p = f.properties;
@@ -1019,11 +1058,11 @@ $("#open").addEventListener("click", async (e) => {
     const k = b.dataset.dl;
     if (k === "barrios-csv") {
       AGG = aggregate();
-      save(`semaforo-barrios-${view.hours}h-${stamp()}.csv`, csv(toTable(FEATS.map(barrioRow))), "text/csv;charset=utf-8");
+      save(`semaforo-barrios-${perShort().replace(" ", "")}-${stamp()}.csv`, csv(toTable(FEATS.map(barrioRow))), "text/csv;charset=utf-8");
     } else if (k === "barrios-geojson") {
       AGG = aggregate();
       const fc = { type: "FeatureCollection", features: FEATS.map((f) => ({ type: "Feature", properties: barrioRow(f), geometry: f.geometry })) };
-      save(`semaforo-barrios-${view.hours}h-${stamp()}.geojson`, JSON.stringify(fc), "application/geo+json");
+      save(`semaforo-barrios-${perShort().replace(" ", "")}-${stamp()}.geojson`, JSON.stringify(fc), "application/geo+json");
     } else if (k === "cambios-csv") {
       const lbl = { volvio: "volvió", se_corto: "se cortó", mejoro: "mejoró", empeoro: "empeoró" };
       const rows = [...CAMBIOS].sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).map((c) => ({ fecha_hora: localIso(c.created_at), barrio_codigo: c.barrio_id || "",
@@ -1051,7 +1090,7 @@ $("#open").addEventListener("click", async (e) => {
 });
 if (REPO) $("#open").insertAdjacentHTML("beforeend", `<p class="api">Código abierto (MIT): <a href="${esc(REPO)}" target="_blank" rel="noopener">${esc(REPO.replace("https://", ""))}</a>. Cualquiera puede proponer mejoras.</p>`);
 if (!DEMO) {
-  $("#api").innerHTML = `API pública (JSON, sin registro): <code>${esc(C.SUPABASE_URL)}/rest/v1/reportes?select=*</code> con el encabezado <code>apikey</code> = la clave pública del proyecto. Ver README.`;
+  $("#api").innerHTML = `API pública (JSON, sin registro): <code>${esc(C.SUPABASE_URL)}/rest/v1/ultimos?select=*</code> con el encabezado <code>apikey</code> = la clave pública del proyecto. Más detalles en TECNICO.md del repositorio.`;
 }
 
 /* ---------- modo prueba ---------- */
@@ -1122,11 +1161,12 @@ async function load() {
     const rows = await store.load();
     if (!DEMO) reports.clear();
     rows.forEach(upsert);
-    lastLoad = Date.now();
+    lastLoad = Date.now(); loadErr = false;
     render();
   } catch (e) {
-    console.error(e);
-    $("#liveTxt").textContent = "No se pudieron cargar los reportes. Reintentando…";
+    console.error(e); loadErr = true; renderLive();
+    // si la base no responde, reintenta con espera al azar (20–60 s) para no golpearla todos a la vez
+    if (!lastLoad) setTimeout(load, 20000 + Math.random() * 40000);
   }
 }
 // nombres de barrios sobre el mapa (ayudan a ubicarse; se ven desde zoom 14)
@@ -1136,7 +1176,9 @@ map.on("zoomend", zoomCls);
 map.fitBounds(layer.getBounds(), { paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80] });
 zoomCls();
 render();
-load().then(() => { store.subscribe(); retryPending(); });
+load().then(() => { if (!POLL) store.subscribe(); retryPending(); });
+setTimeout(() => { if (!DEMO && !lastLoad) { loadErr = true; renderLive(); } }, 10000);
+if (POLL) setInterval(pollNuevos, Math.max(30, C.POLL_SEGUNDOS || 60) * 1000);
 loadPuntos(); loadStats(); loadCambios();
 // Ahorro de tráfico: con el canal en vivo funcionando, los datos llegan solos.
 // Solo se recarga todo si el canal se cortó (cada 3 min) o como control cada 20 min.
@@ -1144,9 +1186,9 @@ let lastFull = Date.now();
 setInterval(() => {
   if (DEMO || document.visibilityState !== "visible") return;
   const age = Date.now() - lastFull;
-  if ((!live && age > 3 * 60000) || age > 20 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadCambios(); }
+  if ((!live && !POLL && age > 3 * 60000) || age > 20 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadCambios(); }
 }, 60000);
-setInterval(() => { if (document.visibilityState === "visible") loadStats(); }, 5 * 60000);
+setInterval(() => { if (document.visibilityState === "visible") loadStats(); }, 10 * 60000);
 renderClock(); setInterval(renderClock, 60000); updateDock();
 // respaldo por si el canal en vivo se corta: recarga cada 2 minutos
 setInterval(renderLive, 60000);

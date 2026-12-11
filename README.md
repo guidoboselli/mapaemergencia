@@ -30,8 +30,8 @@ Los datos son abiertos y se pueden descargar.
 
 | Parte | Servicio | Costo |
 |---|---|---|
-| Página web | Cloudflare Pages o Netlify, conectados al repo de GitHub (cada cambio se publica solo) | Gratis |
-| Base de datos y tiempo real | Supabase | Gratis (200 conexiones en vivo) o dentro de un plan Pro existente (~10 USD/mes por proyecto, 500 conexiones) |
+| Página web | Cloudflare (Workers, archivos estáticos) con el dominio mapaemergencia.org. También funciona en Netlify o GitHub Pages | Gratis (dominio ~10 USD/año) |
+| Base de datos y tiempo real | Supabase (São Paulo) | Gratis (200 conexiones en vivo); en plan Pro, ~10 USD/mes por proyecto y 500 conexiones |
 | Código | Repositorio público en GitHub | Gratis |
 
 ## 1. Probar (sin publicar nada)
@@ -46,7 +46,7 @@ Para probarlo en el celular con GPS real, el GPS exige HTTPS. Lo más rápido es
 2. Entrá en **SQL Editor → New query**, pegá todo el contenido de `supabase.sql` y tocá **Run**.
 3. En **Project Settings → API**, copiá la **Project URL** y la clave **anon public**.
 4. Pegá esos dos valores en `config.js`.
-5. Volvé a subir la carpeta a Netlify, con el mismo sitio o uno nuevo. Listo: está en vivo.
+5. Publicá la carpeta: en Cloudflare, **Workers & Pages → Create application → Upload your static files** (o en Netlify Drop). Listo: está en vivo.
 
 > La clave `anon` es pública por diseño. La seguridad está en `supabase.sql`: cualquiera puede **leer** y **agregar** reportes, pero nadie puede editar ni borrar desde la web.
 
@@ -56,14 +56,14 @@ Un mapa vacío no convence a nadie. Antes de difundirlo:
 
 1. **Sembrar con gente real:** 20 o 30 conocidos de distintos barrios reportan su situación el mismo día. Con 3 reportes, un barrio ya toma color.
 2. **Cargar 5 a 10 puntos de ayuda verificados:** locales con Starlink, parroquias, clubes. Llamalos antes para confirmar.
-3. **Difundir barrio por barrio:** grupos de WhatsApp vecinales, comisiones vecinales y parroquias. El botón "Compartir por WhatsApp" que aparece después de cada reporte ayuda.
+3. **Difundir barrio por barrio:** grupos de WhatsApp vecinales, comisiones vecinales y parroquias. Ayudan el botón **Compartir** de arriba a la derecha y el de WhatsApp que aparece después de cada reporte.
 4. **Mostrarlo a quienes deciden:** prensa local, Municipalidad y SEN. El resumen por barrio en CSV es lo que más les sirve.
 
 Mientras haya menos de 25 vecinos, el contador dice "¡Sumate!" en lugar de mostrar números chicos.
 
 ## 3. Datos abiertos
 
-**Desde la web:** abrí **Barrios → Datos abiertos**. Ahí se descargan:
+**Desde la web:** abrí **Barrios** (pantalla Resumen) y bajá hasta **Datos abiertos**. Ahí se descargan:
 
 | Archivo | Contenido |
 |---|---|
@@ -77,15 +77,17 @@ Los CSV usan `;` y UTF-8, así que se abren directo en Excel en español.
 **Por API (Power BI, Python, R, Excel → Datos → Desde web):**
 
 ```
-GET https://TU-PROYECTO.supabase.co/rest/v1/reportes?select=*&order=created_at.desc
-GET https://TU-PROYECTO.supabase.co/rest/v1/puntos?select=*
-GET https://TU-PROYECTO.supabase.co/rest/v1/estadisticas
-Header: apikey: TU_CLAVE_ANON
+GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/reportes?select=*&order=created_at.desc
+GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/puntos?select=*
+GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/estadisticas
+Header: apikey: (la clave SUPABASE_ANON_KEY que está en config.js; es pública)
 ```
 
 Admite filtros, por ejemplo `&barrio_id=eq.0000067` o `&created_at=gte.2026-12-11T00:00:00Z`. Devuelve 1000 filas por pedido: para más, usá el encabezado `Range: 1000-1999`.
 
-**Campos:** `created_at` (UTC), `lat` / `lng` (redondeados a ~100 m), `barrio_id` (código INE), `luz`, `agua`, `senal` (tiene algo de señal), `senal_nivel` (0 sin · 1 va y viene · 2 buena), `operadora`, `nota`, `device_id` (identificador aleatorio y anónimo del navegador).
+**Campos:** `created_at` (UTC), `lat` / `lng` (redondeados a ~100 m), `barrio_id` (código INE), `luz`, `agua`, `senal` (tiene algo de señal), `senal_nivel` (0 sin · 1 va y viene · 2 buena), `operadora`, `sin_luz_desde` (inicio del corte general, si sigue sin luz desde entonces), `recorte` (volvió la luz y se cortó otra vez), `nota`, `device_id` (identificador aleatorio y anónimo del navegador).
+
+**Importante:** son reportes de vecinos, anónimos y no verificados. Sirven para ver tendencias y priorizar, no reemplazan la información oficial de ANDE o ESSAP.
 
 **Licencia de los datos:** CC BY 4.0. Límites de barrios: INE, Censo 2022.
 
@@ -132,6 +134,10 @@ El proyecto es abierto: cualquiera puede proponer mejoras.
 - `barrios.js`: los 68 barrios de Asunción, simplificados (43 KB). Fuente: INE, Censo 2022.
 - `favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`, `icon-512.png`, `og.png`: ícono y vista previa al compartir el link.
 - `vendor/`: Leaflet 1.9.4 y supabase-js 2.45.4, incluidos para no depender de otros servidores.
-- `supabase.sql`: la tabla, los permisos, el antiabuso, la vista y el tiempo real.
+- `supabase.sql`: tablas de reportes y puntos de ayuda, permisos, antiabuso, vistas (`ultimos`, `estadisticas`) y tiempo real.
 
-El fondo del mapa usa teselas de © OpenStreetMap / CARTO. El código es libre (MIT).
+El fondo del mapa usa teselas de © OpenStreetMap, con respaldo de OSM Humanitario (HOT). El código es libre (MIT).
+
+## Contacto
+
+¿Encontraste un error, un dato equivocado o tenés una idea? Abrí un *issue* en https://github.com/guidoboselli/mapaemergencia/issues.

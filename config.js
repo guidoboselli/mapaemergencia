@@ -19,7 +19,7 @@ window.CONFIG = {
   // Modo liviano: en vez del canal "en vivo" de Supabase (pesado con miles de personas),
   // cada navegador pide solo los reportes nuevos cada POLL_SEGUNDOS. Recomendado con mucho tráfico.
   TIEMPO_REAL: false,
-  POLL_SEGUNDOS: 60,
+  POLL_SEGUNDOS: 90,
 
   // Mínimo de reportes para pintar un barrio (con menos queda en gris)
   MIN_REPORTES: 3,
@@ -28,8 +28,13 @@ window.CONFIG = {
   CORTE_INICIO: "2026-12-08T21:00:00-03:00",
   CORTE_ETIQUETA: "el martes 21 h",
 
+  // Pregunta opcional "¿Hay un árbol caído en tu cuadra?" en el reporte
+  PREGUNTA_ARBOL: true,    // requiere supabase-parche-4.sql
+  // Foto opcional del árbol (requiere también supabase-parche-5.sql)
+  FOTOS_ARBOL: true,       // requiere supabase-parche-5.sql
+
   // Puntos de ayuda (locales con internet, carga, agua…). false = oculto
-  PUNTOS_AYUDA: false,
+  PUNTOS_AYUDA: true,
 
   // Operadoras que se pueden elegir
   OPERADORAS: ["Tigo", "Personal", "Claro"],

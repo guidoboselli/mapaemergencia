@@ -236,11 +236,15 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
     <div class="q"><span>¿Tenés agua?</span><div class="yn" data-q="agua"><button data-v="1" aria-pressed="false">Sí, tengo</button><button data-v="0" aria-pressed="false">No tengo</button></div></div>
     <div class="q"><span>¿Cómo está tu señal de celular?</span><div class="yn y3" data-q="nivel"><button data-v="2" aria-pressed="false">Buena</button><button data-v="1" aria-pressed="false">Va y viene</button><button data-v="0" aria-pressed="false">Sin señal</button></div>
       <div style="font-size:14px;color:var(--mut);margin:10px 0 0">Tu operadora:</div><div class="opsel" id="opsel" role="group" aria-label="Operadora" style="margin-top:6px"></div></div>
+    <div class="q" id="qArbol"><span>¿Hay un árbol caído en tu cuadra?</span><div class="yn arb5" data-q="arbol"><button data-v="0" aria-pressed="false" class="neu full">No hay</button><button data-v="1" aria-pressed="false" class="neu">En la vereda<small>no corta el paso</small></button><button data-v="2" aria-pressed="false" class="neu">Ocupa un carril</button><button data-v="3" aria-pressed="false" class="neu">Corta todo el paso</button><button data-v="4" aria-pressed="false" class="neu">Sobre cables</button></div>
+      <div id="fotoBox" hidden><label class="btn ghost fotob"><input type="file" id="fotoIn" accept="image/*" capture="environment" hidden><span id="fotoLbl">Agregar foto del árbol (opcional)</span></label>
+        <div id="fotoPrev" hidden><img id="fotoImg" alt="Vista previa de la foto"><button type="button" class="lk" id="fotoDel">Quitar foto</button></div>
+        <small class="fotoh">Que no se vean personas ni patentes. La foto se publica junto al árbol en el mapa.</small></div></div>
     <div class="q"><span>Comentario <small style="font-weight:400;color:var(--mut)">(opcional · no se publica, lo leen solo los organizadores)</small></span>
       <textarea id="nota" maxlength="140" placeholder="Ej: cable caído en la esquina, cortaron el agua a las 8…"></textarea><div class="cnt"><span id="cnt">0</span>/140</div></div>
     <div class="err" id="err" role="alert"></div>
     <button class="btn primary send" id="sendBtn">Enviar reporte</button>
-    <p class="privacy">Anónimo: no pedimos nombre ni teléfono y la ubicación se guarda aproximada. <a href="terminos.html" target="_blank" rel="noopener">Términos</a><br><b>¿Emergencia? Llamá al 911.</b> Este mapa no avisa a ninguna autoridad.</p>
+    <p class="privacy">Anónimo: no pedimos nombre ni teléfono y la ubicación se guarda aproximada. <a href="terminos.html" target="_blank" rel="noopener">Términos</a><br>Usá siempre el mismo navegador para actualizar (evitá el modo incógnito).<br><b>¿Emergencia? Llamá al 911.</b> Este mapa no avisa a ninguna autoridad.</p>
   </div>
   <div class="done" id="doneWrap" hidden>
     <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="#1f9d55"/><path d="M17 29l7 7 15-16" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -284,6 +288,21 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .ptop{margin-top:10px;font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ptop button{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:5px 10px;font-size:13px;min-height:34px}
 .ptop b{color:#1f9d55}
+.evos{width:100%;height:auto;display:block;margin-top:6px}
+.lk{border:0;background:none;color:var(--acc);font-weight:650;padding:0;font-size:inherit;text-decoration:underline;min-height:0}
+.arb5{grid-template-columns:1fr 1fr}.arb5 .full{grid-column:1/-1}
+#qArbol .yn button{font-size:14.5px;line-height:1.15;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 6px}
+#qArbol .yn button small{font-weight:400;font-size:11.5px;color:var(--mut)}
+#qArbol.hl{outline:3px solid var(--acc);outline-offset:6px;border-radius:8px;transition:outline-color .4s}
+#fotoBox{margin-top:10px}.fotob{width:100%;cursor:pointer}
+#fotoPrev{display:flex;align-items:center;gap:12px;margin-top:8px}#fotoPrev[hidden]{display:none}
+#fotoImg{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.fotoh{display:block;color:var(--mut);font-size:12.5px;margin-top:6px}
+.arb-m{position:relative;width:30px;height:30px;border-radius:50%;background:#fff;border:3px solid #1f9d55;box-shadow:0 1px 5px #0007;display:grid;place-items:center}
+.arb-m b{position:absolute;top:-8px;right:-9px;background:#14181d;color:#fff;font:700 10px/16px system-ui;min-width:16px;height:16px;border-radius:8px;padding:0 4px;text-align:center}
+.arb-m .bolt{position:absolute;bottom:-6px;right:-7px;width:15px;height:15px;border-radius:50%;background:#d7263d;display:grid;place-items:center}
+.pp .pfotos{display:flex;gap:6px;margin-top:8px}.pp .pfotos img{width:76px;height:76px;object-fit:cover;border-radius:8px;display:block}
+.yn button.neu[aria-pressed=true]{border-color:var(--acc)!important;background:color-mix(in srgb,var(--acc) 14%,var(--bg))!important}
 .lh{margin:14px 0 6px;font-size:17px}
 .ctl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .ctl select{border:1px solid var(--line);border-radius:12px;padding:0 10px;background:var(--bg);font-size:15px;min-height:46px;margin-bottom:8px}
@@ -304,7 +323,10 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <div class="stats" id="stats"></div>
   <p id="statsAll" style="margin:-4px 0 12px;font-size:13px;color:var(--mut)"></p>
   <div class="charts" id="charts"></div>
+  <button class="btn primary" id="shareRes" style="width:100%;margin:0 0 10px">Compartir resumen por WhatsApp</button>
+  <div class="prog" id="evo"></div>
   <div class="prog" id="prog"></div>
+  <div class="prog" id="arbRes" hidden></div>
   <h3 class="lh">Barrios</h3>
   <div class="ctl"><input class="search" id="q" type="search" placeholder="Buscar barrio…" aria-label="Buscar barrio" autocomplete="off">
     <select id="sort" aria-label="Ordenar barrios"><option value="crit">Más críticos</option><option value="ok">Menos críticos</option><option value="n">Más reportes</option><option value="az">A–Z</option></select></div>
@@ -320,6 +342,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
       <button class="btn ghost" data-dl="barrios-geojson">Barrios con estado <small>GeoJSON · para QGIS</small></button>
       <button class="btn ghost" data-dl="reportes-csv">Todos los reportes <small>CSV · historial completo</small></button>
       <button class="btn ghost" data-dl="reportes-geojson">Todos los reportes <small>GeoJSON · historial completo</small></button>
+      <button class="btn ghost" data-dl="arboles-csv">Árboles caídos <small>CSV · por cuadra, con link a Maps</small></button>
       <button class="btn ghost" data-dl="cambios-csv">Cambios de estado <small>CSV · últimas 24 h</small></button>
       <button class="btn ghost" data-dl="puntos-csv">Puntos de ayuda <small>CSV · con estado actual</small></button>
       <button class="btn ghost" data-dl="puntos-geojson">Puntos de ayuda <small>GeoJSON · para QGIS</small></button>
@@ -392,7 +415,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <div class="grab"></div>
   <div class="sh"><h2 id="hAyuda">Puntos de ayuda</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
   <p style="margin:0 0 10px;font-size:14px;color:var(--mut)">Locales y vecinos que ofrecen internet, carga de celulares, agua, comida y más. Confirmá si siguen activos cuando pases.</p>
-  <button class="btn primary ay-add" id="openAddPunto">+ Cargar mi local o un punto de ayuda</button>
+  <button class="btn primary ay-add" id="openAddPunto">Quiero ayudar: cargar mi local o punto</button>
   <div class="ay-f" id="ayFilter"></div>
   <ul class="ayl" id="ayList"></ul>
 </section>

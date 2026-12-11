@@ -21,7 +21,9 @@ Cada barrio se pinta como un semáforo:
 - 🟢 **Verde:** la mayoría está bien.
 - ⚪ **Gris:** todavía hay pocos reportes. ¡Sumá el tuyo!
 
-En **Barrios** vas a ver el resumen de la ciudad, los barrios más críticos y el **progreso**: cuántos vecinos avisaron que volvió la luz o el agua, hora por hora.
+En **Barrios** vas a ver el resumen de la ciudad, la **evolución** hora por hora, los barrios más críticos y el **progreso**: cuántos vecinos avisaron que volvió la luz o el agua. Con **Compartir resumen** mandás las cifras del momento por WhatsApp.
+
+Si en tu cuadra hay un **árbol caído**, podés marcarlo en el mismo reporte. Y si tenés un local con luz, internet o agua para compartir, cargalo en **Ayuda → Quiero ayudar**.
 
 > ⚠️ **Esto no es un servicio de emergencias.** Reportar acá no avisa a nadie. Ante una emergencia, llamá al **911**. Para reclamos de luz, ANDE atiende en el **160**.
 

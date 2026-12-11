@@ -39,7 +39,7 @@ Descargas desde la app (Barrios → Datos abiertos): resumen por barrio (CSV/Geo
 API REST (Power BI, Python, R, Excel → Datos → Desde web), con el encabezado `apikey: <SUPABASE_ANON_KEY de config.js>`:
 
 ```
-GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/reportes?select=id,created_at,device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,sin_luz_desde,recorte&order=created_at.desc
+GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/reportes?select=id,created_at,device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,sin_luz_desde,recorte,arbol,foto&order=created_at.desc
 GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/ultimos?select=*
 GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/cambios?select=*
 GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/estadisticas
@@ -47,9 +47,9 @@ GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/estadisticas
 
 En `reportes`, pedí las columnas por nombre: `select=*` falla porque incluye la columna privada de comentarios. Admite filtros (`&barrio_id=eq.0000067`, `&created_at=gte.2026-12-11T00:00:00Z`) y devuelve 1000 filas por pedido. Para más, usá el encabezado `Range: 1000-1999`.
 
-**Campos de `reportes`:** `created_at` (UTC), `lat` y `lng` (redondeados a ~100 m), `barrio_id` (código INE), `luz`, `agua`, `senal` (tiene algo de señal), `senal_nivel` (0 sin · 1 va y viene · 2 buena), `operadora`, `sin_luz_desde` (inicio del corte general, si sigue sin luz desde entonces), `recorte` (volvió la luz y se cortó otra vez) y `device_id` (identificador aleatorio del navegador). Los comentarios **no son públicos**.
+**Campos de `reportes`:** `created_at` (UTC), `lat` y `lng` (redondeados a ~100 m), `barrio_id` (código INE), `luz`, `agua`, `senal` (tiene algo de señal), `senal_nivel` (0 sin · 1 va y viene · 2 buena), `operadora`, `sin_luz_desde` (inicio del corte general, si sigue sin luz desde entonces), `recorte` (volvió la luz y se cortó otra vez), `arbol` (árbol caído en la cuadra: 0 no hay · 1 en la vereda · 2 ocupa un carril · 3 corta todo el paso · 4 sobre cables), `foto` (ruta de la foto opcional del árbol en el bucket público `arboles` de Supabase Storage) y `device_id` (identificador aleatorio del navegador). Los comentarios **no son públicos**.
 
-**`ultimos`:** el último reporte de cada dispositivo en 24 h. **`cambios`:** transiciones entre reportes del mismo dispositivo (volvió o se cortó la luz y el agua; mejoró o empeoró la señal), de las últimas 48 h.
+**`evolucion`:** por hora (48 h), cantidad de reportes y cuántos dicen sin luz o sin agua. **`ultimos`:** el último reporte de cada dispositivo en 24 h. **`cambios`:** transiciones entre reportes del mismo dispositivo (volvió o se cortó la luz y el agua; mejoró o empeoró la señal), de las últimas 48 h.
 
 ## Cómo se calcula el semáforo
 
@@ -72,6 +72,7 @@ Con unas 2000 personas en una tarde, la base se cayó. Lo que lo resolvió:
 - **No usar el canal "en tiempo real" de Supabase con miles de usuarios.** Por cada reporte que entra, la base hace un chequeo por cada persona conectada. La app usa **modo liviano** (`TIEMPO_REAL: false`): cada navegador pide solo los reportes nuevos una vez por minuto.
 - **No quedarse en la máquina más chica:** un proyecto que viene del plan gratis queda en Nano. Para este tráfico conviene, como mínimo, Small.
 - **Aviso automático** si la base no responde, con reintentos escalonados para no golpearla todos a la vez al volver.
+- Cada visita pide solo el período que está mirando (mínimo 3 h), no las 24 h completas.
 - La página (archivos estáticos en Cloudflare) nunca fue el problema: las visitas a archivos estáticos son gratis e ilimitadas.
 
 ## Contribuir

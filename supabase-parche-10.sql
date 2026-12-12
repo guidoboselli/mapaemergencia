@@ -1,4 +1,4 @@
--- Parche 9: agrega los barrios de Lambaré y asigna barrio a reportes viejos de Lambaré
+-- Parche 10: agrega los barrios de Lambaré y asigna barrio a reportes viejos de Lambaré
 -- (los que se guardaron con barrio_id nulo porque Lambaré todavía no tenía polígonos).
 -- Ejecutar una sola vez en Supabase > SQL Editor. Los ids 0001001..0001028 siguen el formato 00NNNNN del check existente.
 -- Asigna según la ubicación (lat/lng) de cada reporte; los que quedan fuera de los 28 barrios no se tocan.

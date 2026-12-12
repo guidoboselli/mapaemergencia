@@ -278,7 +278,7 @@ function renderLive() {
     ? pre + " · " + fmt(STATS.vecinos) + " vecinos reportaron. ¡Sumate!"
     : pre + " · " + fmt(STATS.vecinos) + " vecinos · " + fmt(STATS.ultima_hora) + " en la última hora";
 }
-async function loadStats() { try { STATS = await store.stats(); renderLive(); renderStatsBox(); } catch (e) { console.error(e); } }
+async function loadStats() { try { STATS = await store.stats(); renderLive(); renderStatsBox(); if (typeof renderArbRes === "function") renderArbRes(); } catch (e) { console.error(e); } }
 /* ---------- ciudad elegida (arranca en Asunción) ---------- */
 const CIUDADES = [...new Set(FEATS.map((f) => f.properties.ciudad || "Asunción"))];
 let CITY = CIUDADES[0];
@@ -369,7 +369,7 @@ function popupHtml(f) {
   const cb = CAMBIOS.filter((c) => c.barrio_id === f.properties.id && c.servicio === "luz" && new Date(c.created_at).getTime() >= cut);
   const v1 = cb.filter((c) => c.cambio === "volvio").length, v0 = cb.length - v1;
   const ab = ARBOL_ON ? arbolPorBarrio()[f.properties.id] : null;
-  const arow = ab ? `<tr><td>Árboles caídos</td><td>${ab.cuadras} cuadra${ab.cuadras > 1 ? "s" : ""}${ab.graves ? ` · <span style="color:#d7263d">${ab.graves} cortan el paso o sobre cables</span>` : ""}</td></tr>` : "";
+  const arow = ab ? `<tr><td>Árboles confirmados</td><td>${ab.cuadras} punto${ab.cuadras > 1 ? "s" : ""}${ab.graves ? ` · <span style="color:#d7263d">${ab.graves} urgente${ab.graves > 1 ? "s" : ""}</span>` : ""}</td></tr>` : "";
   const crow = arow + (v1 || v0 ? `<tr><td>Cambios de luz (${perShort()})</td><td><span style="color:#1f9d55">▲ ${v1} volvió</span> · <span style="color:#d7263d">▼ ${v0} se cortó</span></td></tr>` : "");
   const hrow = crow + (a.hmed != null ? `<tr><td>Sin luz desde el corte</td><td>${a.hrs.length} vecinos</td></tr>` : "") +
     (a.rec ? `<tr><td>Volvió y se cortó otra vez</td><td>${a.rec} vecino${a.rec > 1 ? "s" : ""}</td></tr>` : "");
@@ -448,7 +448,7 @@ function renderList() {
   const item = (id) => {
     const a = AGG[id], v = value(a), f = BY_ID[id];
     const b = (lbl, x) => `<div style="white-space:nowrap">${lbl} ${a.n ? pct(x / a.n) : "–"}<div class="bar"><i style="width:${a.n ? (x / a.n) * 100 : 0}%"></i></div></div>`;
-    return `<li><button data-id="${esc(id)}"><span class="sw" style="background:${colorFor(v)}"></span><span class="nm">${esc(f.properties.nombre)}</span><span class="n">${a.n} rep.${ABB[id] ? ` · <span class="na" style="color:${ABB[id].graves ? COL.bad : "inherit"}">${ABB[id].cuadras} árbol${ABB[id].cuadras > 1 ? "es" : ""}</span>` : ""}</span>
+    return `<li><button data-id="${esc(id)}"><span class="sw" style="background:${colorFor(v)}"></span><span class="nm">${esc(f.properties.nombre)}</span><span class="n">${a.n} rep.${ABB[id] ? ` · <span class="na" style="color:${ABB[id].graves ? COL.bad : "inherit"}">${ABB[id].cuadras} árbol${ABB[id].cuadras > 1 ? "es" : ""} conf.</span>` : ""}</span>
       ${a.n ? `<span class="bars">${b("Sin luz", a.luz0)}${b("Sin agua", a.agua0)}${b("Mala señal", a.sen0 + 0.5 * a.sen1)}</span>` : ""}</button></li>`;
   };
   $("#rk").innerHTML = withData.filter(match).map(item).join("") || `<li style="padding:14px 2px;color:var(--mut)">${q ? "Ningún barrio con datos coincide." : "Todavía no hay barrios con " + MIN + " o más reportes. ¡Reportá y compartí el link!"}</li>`;
@@ -551,7 +551,8 @@ async function compartirResumen() {
 /* ---------- árboles caídos (pregunta del reporte, agrupados por cuadra) ---------- */
 function arbolPorBarrio() {
   const by = {};
-  for (const c of arbolCells()) { if (!BY_ID[c.barrio_id]) continue; const o = by[c.barrio_id] || (by[c.barrio_id] = { id: c.barrio_id, cuadras: 0, graves: 0, cables: 0 }); o.cuadras++; if (c.max >= 3) o.graves++; if (c.max === 4) o.cables++; }
+  // solo puntos confirmados: 2 o más vecinos reportaron un árbol en la misma zona de ~100 m
+  for (const c of arbolCells()) { if (c.n < 2 || !BY_ID[c.barrio_id]) continue; const o = by[c.barrio_id] || (by[c.barrio_id] = { id: c.barrio_id, cuadras: 0, graves: 0, cables: 0 }); o.cuadras++; if (c.max >= 3) o.graves++; if (c.max === 4) o.cables++; }
   return by;
 }
 function arbolCells() {
@@ -598,15 +599,15 @@ function setArb(on) {
 }
 function renderArbRes() {
   const el = $("#arbRes"); if (!el || !ARBOL_ON) { if (el) el.hidden = true; return; }
-  const cs = arbolCells(), cnt = (v) => cs.filter((c) => c.max === v).length;
+  const todas = arbolCells(), cs = todas.filter((c) => c.n >= 2), cnt = (v) => cs.filter((c) => c.max === v).length;
   const lev = CAMBIOS.filter((c) => c.servicio === "arbol" && Date.now() - new Date(c.created_at) < view.hours * 3600e3).length;
   el.hidden = false;
   const top = Object.values(arbolPorBarrio()).sort((a, b) => b.graves - a.graves || b.cuadras - a.cuadras).slice(0, 8);
-  const rank = top.length ? `<table class="arbt"><thead><tr><th>Barrio</th><th>Cuadras</th><th>Urgentes*</th></tr></thead><tbody>${top.map((o) => `<tr data-id="${esc(o.id)}"><td>${esc(BY_ID[o.id].properties.nombre)}</td><td>${o.cuadras}</td><td style="color:${o.graves ? COL.bad : "inherit"}">${o.graves}</td></tr>`).join("")}</tbody></table><small class="pcl">*Cortan todo el paso o están sobre cables. Tocá un barrio para verlo en el mapa.</small>` : "";
-  const fotos = cs.flatMap((c) => c.fotos.map((f) => ({ f, t: c.fotoT[f] || c.last, c }))).sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, 8)
+  const rank = top.length ? `<table class="arbt"><thead><tr><th>Barrio</th><th>Confirmados</th><th>Urgentes*</th></tr></thead><tbody>${top.map((o) => `<tr data-id="${esc(o.id)}"><td>${esc(BY_ID[o.id].properties.nombre)}</td><td>${o.cuadras}</td><td style="color:${o.graves ? COL.bad : "inherit"}">${o.graves}</td></tr>`).join("")}</tbody></table><small class="pcl">Confirmados: puntos de ~100 m donde 2 o más vecinos reportaron un árbol. *Cortan todo el paso o están sobre cables. Tocá un barrio para verlo en el mapa.</small>` : "";
+  const fotos = todas.flatMap((c) => c.fotos.map((f) => ({ f, t: c.fotoT[f] || c.last, c }))).sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, 8)
     .map((x) => ({ ...x, u: fotoUrl(x.f) })).filter((x) => x.u);
   const gal = fotos.length ? `<div class="gal-h">Fotos recientes</div><div class="gal">${fotos.map((x) => `<button data-k="${esc(x.c.k)}" style="border-color:${ARB_COL[x.c.max]}" aria-label="Ver árbol en el mapa"><img src="${esc(x.u)}" alt="Árbol caído" loading="lazy"></button>`).join("")}</div>` : "";
-  el.innerHTML = `<b>Árboles caídos · ${perTxt()}</b><p class="pe">Reportados en <b>${fmt(cs.length)}</b> cuadras: <b style="color:${COL.bad}">${fmt(cnt(3))}</b> cortan el paso, <b style="color:${COL.bad}">${fmt(cnt(4))}</b> sobre cables, <b>${fmt(cnt(2))}</b> ocupan un carril y <b>${fmt(cnt(1))}</b> en la vereda.${lev ? ` <span style="color:${COL.ok}">▲ ${fmt(lev)} levantados</span>.` : ""} <button class="lk" id="arbVer">${arbOn ? "Ocultar del mapa" : "Ver en el mapa"}</button></p>${rank}${gal}`;
+  el.innerHTML = `<b>Árboles caídos · ${perTxt()}</b><p class="pe">${STATS && STATS.arb_conf != null ? `En toda la ciudad hay <b>${fmt(STATS.arb_conf)}</b> puntos con árboles caídos confirmados por 2 o más vecinos (<a href="informe.html" target="_blank" rel="noopener">informe en vivo</a>). ` : ""}${cs.length ? `En ${perTxt()}: <b>${fmt(cs.length)}</b> puntos confirmados, <b style="color:${COL.bad}">${fmt(cnt(4))}</b> sobre cables, <b style="color:${COL.bad}">${fmt(cnt(3))}</b> cortan el paso, <b>${fmt(cnt(2))}</b> ocupan un carril y <b>${fmt(cnt(1))}</b> en la vereda.` : `En ${perTxt()} todavía no hay puntos confirmados por 2 o más vecinos.`}${todas.length > cs.length ? ` En el mapa se ven también ${fmt(todas.length - cs.length)} puntos con un solo reporte.` : ""}${lev ? ` <span style="color:${COL.ok}">▲ ${fmt(lev)} levantados</span>.` : ""} <button class="lk" id="arbVer">${arbOn ? "Ocultar del mapa" : "Ver en el mapa"}</button></p>${rank}${gal}`;
 }
 document.addEventListener("click", (e) => {
   if (e.target.closest("#arbVer")) { setArb(!arbOn); if (arbOn) closeSheets(); }

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="author" content="Guido Boselli">
+<meta name="format-detection" content="telephone=no, address=no, email=no">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14181d">
 <title>Informe en vivo · Mapa de emergencia Gran Asunción</title>
@@ -23,7 +24,7 @@ header{background:#14181d;color:#fff;padding:14px 16px 12px}
 header h1{margin:0;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header p{margin:2px 0 0;font-size:13px;color:#c9d0d7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header a{color:#fff}
 main{max-width:720px;margin:0 auto;padding:12px 14px 40px}
-.upd{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);margin:4px 0 14px}
+.upd{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);margin:4px 0 14px;white-space:nowrap}.upd span:last-child{overflow:hidden;text-overflow:ellipsis}
 .dot{width:8px;height:8px;border-radius:50%;background:#3ddc84;flex:none}.dot.off{background:var(--grey)}
 .lead{font-size:17px;font-weight:600;margin:0 0 14px;line-height:1.35}
 h2{font-size:17px;margin:26px 0 4px}
@@ -39,7 +40,9 @@ h2{font-size:17px;margin:26px 0 4px}
 .sb>span{font-weight:600}
 .track{display:flex;height:32px;border-radius:6px;overflow:hidden;font-size:13px;font-weight:600}
 .track i{display:flex;align-items:center;font-style:normal;padding:0 8px;white-space:nowrap;color:light-dark(#14181d,#fff)}
-.track .c{background:var(--okf)}.track .s{background:var(--badf);justify-content:flex-end;flex:1}
+.track .c{background:var(--okf)}.track .s{background:var(--badf);justify-content:flex-end;flex:1}.track .m{background:light-dark(#f6d77a,#8a6d1f);justify-content:center}
+.crow{display:grid;grid-template-columns:minmax(0,1fr) 36% 44px;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}.crow .cn{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.crow small{display:block;font-weight:400;font-size:11.5px;color:var(--mut)}.crow .cb{height:12px;background:var(--bg2);border-radius:6px;overflow:hidden}.crow .cb i{display:block;height:100%;border-radius:6px}.crow b{text-align:right;font-variant-numeric:tabular-nums}
+.sb.op{grid-template-columns:96px 1fr}.sb.op>span{display:flex;align-items:center;gap:6px;white-space:nowrap}.sb.op .on{display:flex;flex-direction:column;line-height:1.15}.sb.op small{font-weight:400;color:var(--mut);font-size:11px}.od{width:9px;height:9px;border-radius:50%;flex:none}
 .hb{display:grid;grid-template-columns:128px 1fr;gap:8px;align-items:center;margin:6px 0;font-size:14px}
 .hb .bar{display:flex;align-items:center;gap:6px}.hb .bar i{display:block;height:26px;border-radius:4px;background:var(--grey);min-width:2px}
 .hb .bar i.u{background:var(--badf)}.hb .bar b{font-variant-numeric:tabular-nums}
@@ -80,7 +83,6 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
       <li>Son reportes anónimos de vecinos, sin verificar. Cada "vecino" es un celular o navegador. "Actualizaciones" son las veces que un vecino volvió a confirmar o cambió su estado (incluye "sigo igual").</li>
       <li>Luz, agua y señal: último reporte de cada vecino en las últimas 24 h. La evolución muestra el % de reportes de cada hora.</li>
       <li>Árboles: la cifra principal cuenta zonas de ~100 m donde 2 o más vecinos distintos reportaron un árbol caído. Los reportes sin depurar pueden repetir el mismo árbol y no se dan de baja solos cuando se levanta: solo si un vecino lo marca.</li>
-      <li>Uso del sitio: cuenta navegadores, sin cookies de terceros ni IP. "Conectadas" = con el mapa abierto en pantalla en esos 5 minutos.</li>
     </ul>
     Se actualiza solo cada 5 minutos. Datos abiertos y código en <a id="repo" href="https://github.com/guidoboselli/mapaemergencia">GitHub</a>.
   </div>
@@ -187,14 +189,34 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     }
     h += `<p class="sub" style="margin:2px 0 0">Tocá una barra para ver el ranking de barrios.</p>`;
     h += `<p class="sub" style="margin-top:8px">La luz volvió en <b>${nf(D.luz_volvio)}</b> casos y se volvió a cortar en <b>${nf(D.recortes)}</b>.</p>`;
+    // por ciudad (parche 14)
+    const CI = (D.ciudades || []).filter((c) => c.n >= 3);
+    if (CI.length > 1) {
+      h += `<h2>Por ciudad</h2><p class="sub">% de vecinos sin luz · último reporte de cada vecino en 24 h</p>`;
+      for (const c of CI) {
+        const p = (c.luz0 / c.n) * 100, col = p >= 60 ? "var(--bad)" : p >= 30 ? "#f0b400" : "var(--ok)";
+        h += `<div class="crow"><span class="cn">${esc(c.c)}<small>${nf(c.n)} vecinos · ${pf((c.agua0 / c.n) * 100, 0)} sin agua</small></span><span class="cb"><i style="width:${p}%;background:${col}"></i></span><b>${pf(p, 0)}</b></div>`;
+      }
+    }
+    // señal por operadora (parche 12)
+    const OPS = (D.operadoras || []).filter((o) => o.n >= 3);
+    if (OPS.length) {
+      const OC = C.OPERADORA_COLOR || {};
+      h += `<h2>Señal por operadora</h2><p class="sub">Último reporte de cada vecino en 24 h · verde: buena · amarillo: va y viene · rojo: sin señal</p>`;
+      for (const o of OPS) {
+        const p = (x) => (x / o.n) * 100;
+        h += `<div class="sb op"><span><i class="od" style="background:${esc(OC[o.op] || "var(--grey)")}"></i><span class="on">${esc(o.op)}<small>${nf(o.n)} vecinos</small></span></span><div class="track">`
+          + `<i class="c" style="width:${p(o.buena)}%">${p(o.buena) >= 14 ? pf(p(o.buena), 0) : ""}</i>`
+          + `<i class="m" style="width:${p(o.va)}%">${p(o.va) >= 14 ? pf(p(o.va), 0) : ""}</i>`
+          + `<i class="s">${p(o.sin) >= 14 ? pf(p(o.sin), 0) : ""}</i></div></div>`;
+      }
+    }
 
     // evolución
     const S = D.serie || [], horas = horasCompletas(S), byH = Object.fromEntries(S.map((r) => [r.h, r]));
     const get = (k) => horas.map((hh) => (byH[hh] ? byH[hh][k] : null));
     h += `<h2>Evolución de la luz</h2><p class="sub">% de los reportes de cada hora que dicen tener luz</p>`;
     h += chart(horas, [{ vals: get("luz"), color: "var(--acc)", fill: true }], { ymax: 100, unit: "%", aria: "Porcentaje de reportes con luz por hora" });
-    h += `<h2>Reportes por hora</h2><p class="sub">Reportes nuevos y actualizaciones${D.pico_hora ? ` · pico: ${nf(D.pico_hora.n)} a las ${hlab(D.pico_hora.h)}` : ""}</p>`;
-    h += chart(horas, [{ vals: horas.map((hh) => (byH[hh] ? byH[hh].n : 0)), color: "var(--grey)", bars: true }], { aria: "Reportes por hora" });
 
     // árboles
     if (CONF) {
@@ -212,22 +234,6 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     h += `<p class="sub" style="margin:14px 0 0">Los vecinos marcaron <b style="color:var(--ok)">${nf(A.levantados)}</b> árboles como levantados. Es un piso: muchos se levantan sin que nadie lo actualice en el mapa.</p>`;
     if (A.fotos) h += `<p class="sub">${nf(A.fotos)} fotos de árboles subidas por vecinos.</p>`;
 
-    // uso del sitio
-    h += `<h2>Uso del sitio</h2>`;
-    if (!U.personas) h += `<div class="vacio">El contador de visitas empezó hace poco: todavía no hay datos.</div>`;
-    else {
-      const conv = U.personas ? Math.round((U.reportaron / U.personas) * 100) : null;
-      h += `<p class="sub">Desde ${hlab(String(U.desde || "").slice(0, 16))} · personas = celulares o navegadores distintos</p>`;
-      h += `<div class="kpis k4">
-        <div class="kpi acc"><b>${nf(U.ahora)}</b><span>conectadas ahora</span></div>
-        <div class="kpi"><b>${nf(U.pico && U.pico.n)}</b><span>pico en simultáneo${U.pico ? ` (${hlab(U.pico.t.slice(0, 13) + ":00").replace(":00", ":" + U.pico.t.slice(14, 16))})` : ""}</span></div>
-        <div class="kpi"><b>${nf(U.personas)}</b><span>personas entraron</span></div>
-        <div class="kpi"><b>${nf(U.volvieron)}</b><span>volvieron a entrar</span></div></div>`;
-      h += `<p class="sub" style="margin-top:10px">${nf(U.p24)} personas en las últimas 24 h · ${nf(U.visitas)} visitas · ${nf(U.otro_dia)} volvieron otro día${conv != null ? ` · ${conv} de cada 100 que entran también reportan` : ""}.</p>`;
-      const US = U.serie || [], uh = horasCompletas(US), ub = Object.fromEntries(US.map((r) => [r.h, r.p]));
-      h += `<p class="sub" style="margin-top:12px">Personas conectadas al mismo tiempo (pico de cada hora)</p>`;
-      h += chart(uh, [{ vals: uh.map((x) => ub[x] ?? 0), color: "var(--acc)", fill: true }], { aria: "Personas conectadas en simultáneo por hora" });
-    }
     $("#app").innerHTML = h;
   }
 
@@ -259,7 +265,8 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
   function reloj() {
     if (!actualizado) return;
     const m = Math.max(0, Math.round((Date.now() - actualizado) / 60000));
-    $("#upd").textContent = `Actualizado ${m < 1 ? "recién" : "hace " + m + " min"} (${actualizado.toLocaleTimeString("es-PY", { hour: "2-digit", minute: "2-digit" })}) · se actualiza solo${DEMO ? " · DATOS DE PRUEBA" : ""}`;
+    const hm = actualizado.toLocaleTimeString("es-PY", { hour: "2-digit", minute: "2-digit", hour12: false });
+    $("#upd").textContent = `Actualizado ${m < 1 ? "recién" : m < 60 ? "hace " + m + " min" : "a las " + hm} · se actualiza solo${DEMO ? " · prueba" : ""}`;
   }
   setInterval(reloj, 30000);
   setInterval(() => { if (document.visibilityState === "visible") cargar(); }, 5 * 60000);

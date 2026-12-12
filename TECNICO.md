@@ -18,10 +18,11 @@ Todo lo necesario para entender, mejorar o replicar el mapa en otra ciudad. Para
 - `barrios.js`: barrios de Asunción y del Gran Asunción (213 KB, 43 KB comprimido), con propiedades `id` (código INE), `nombre`, `ciudad`, `pob` y `viv` (población y viviendas, solo para Asunción). Para otra ciudad, reemplazalo por sus polígonos.
 - `ciudades.js`: límites de las ciudades, que se dibujan con línea marcada y nombre.
 - `CHANGELOG.md`: registro de cambios. Las dos últimas novedades se muestran en Info (`NOVEDADES` en `config.js`).
-- `informe.html`: informe público en vivo (cifras, evolución, rankings y uso del sitio).
+- `informe.html`: informe público en vivo (cifras, evolución, señal por operadora, árboles y rankings).
+- `panel.html`: panel técnico (uso del sitio y estado de la base).
 - `terminos.html`: términos y privacidad.
-- `supabase.sql`: base de datos (tablas, permisos, antiabuso y vistas). Los `supabase-parche-5.sql` a `supabase-parche-9.sql` suman fotos, ubicación del árbol, visitas, informe en vivo y cachés: en una instalación nueva se corren después, en orden.
-- `reporte-maestro.sql`, `visitas.sql`, `diagnostico.sql`, `cifras-prensa.sql`: consultas de solo lectura para sacar cifras y revisar el rendimiento desde el SQL Editor.
+- `sql/instalar.sql`: la base de datos completa en un solo archivo (tablas, permisos, antiabuso, vistas, cachés, informe, panel y barrios de Central). Los parches que se fueron aplicando durante la emergencia quedan en el historial de GitHub (versión 1.x).
+- `sql/consultas/`: consultas de solo lectura para sacar cifras y revisar el rendimiento desde el SQL Editor (`reporte-maestro`, `visitas`, `diagnostico`, `arboles-conservador`, `fuera-de-asuncion`, `cifras-prensa`).
 - `_headers`: caché del navegador en Cloudflare.
 - `vendor/`: Leaflet 1.9.4 y supabase-js 2.45.4, incluidos para no depender de otros servidores.
 - Íconos y `og.png`: favicon y vista previa al compartir.
@@ -32,8 +33,8 @@ Abrí `index.html` con doble clic. Con `SUPABASE_URL` vacío arranca en **modo p
 
 ## Instalar desde cero (~30 min)
 
-1. **Supabase:** creá un proyecto en São Paulo. En **SQL Editor**, pegá todo `supabase.sql` y tocá **Run**. Después corré, en orden, `supabase-parche-5.sql` a `supabase-parche-11.sql`. Los parches 8 y 9 usan pg_cron, que Supabase trae incluido.
-2. **Claves:** en **Project Settings → API Keys**, copiá la *Project URL* y la clave **anon** (legacy, empieza con `eyJ…`) en `config.js`. La clave anon es pública por diseño: la seguridad está en las reglas de `supabase.sql`.
+1. **Supabase:** creá un proyecto en São Paulo. En **SQL Editor**, pegá todo `sql/instalar.sql` y tocá **Run**. Usa pg_cron y PostGIS, que Supabase trae incluidos.
+2. **Claves:** en **Project Settings → API Keys**, copiá la *Project URL* y la clave **anon** (legacy, empieza con `eyJ…`) en `config.js`. La clave anon es pública por diseño: la seguridad está en las reglas de `sql/instalar.sql`.
 3. **Publicar:** en Cloudflare, **Workers & Pages → Create application → Upload your static files**, y arrastrá la carpeta. Conectá tu dominio en **Settings → Domains & Routes → Custom domain**.
 4. **Ajustar** en `config.js`: hora de inicio del corte, teléfonos útiles, operadoras, colores y enlace al repo.
 
@@ -85,12 +86,12 @@ Con unas 2000 personas en una tarde, la base se cayó. Lo que lo resolvió:
 
 ## Contribuir
 
-No hay que compilar nada: son archivos planos. Abrí un *issue* o mandá un *pull request*. Si cambiás la base, actualizá `supabase.sql` y agregá un `supabase-parche-N.sql` para quienes ya la tienen instalada.
+No hay que compilar nada: son archivos planos. Abrí un *issue* o mandá un *pull request*. Si cambiás la base, actualizá `sql/instalar.sql` (para instalaciones nuevas) y describí en el *pull request* el SQL que hay que correr en una base que ya existe.
 
 Licencias: código MIT · datos CC BY 4.0 · barrios INE, Censo 2022 · mapa © OpenStreetMap.
 
 ## Contador de visitas (parche 7)
-Tabla `visitas`, privada: la página solo puede insertar, nadie puede leerla por la API. Cada vez que se abre el mapa se guarda un registro `inicio` con el identificador aleatorio del navegador, un id de pestaña y si es la primera visita. Mientras el mapa está en pantalla, se suma un `ping` cada 5 min. No guarda IP ni ubicación. Un freno limita a 3 registros por minuto por navegador. Las cifras se sacan con `visitas.sql`. Para apagarlo: `CONTAR_VISITAS: false` en `config.js`.
+Tabla `visitas`, privada: la página solo puede insertar, nadie puede leerla por la API. Cada vez que se abre el mapa se guarda un registro `inicio` con el identificador aleatorio del navegador, un id de pestaña y si es la primera visita. Mientras el mapa está en pantalla, se suma un `ping` cada 5 min. No guarda IP ni ubicación. Un freno limita a 3 registros por minuto por navegador. Las cifras se sacan con `sql/consultas/visitas.sql`. Para apagarlo: `CONTAR_VISITAS: false` en `config.js`.
 
 ## Informe en vivo y caché (parche 8)
 - `informe.html`: página pública con cifras, evolución por hora, rankings de barrios y uso del sitio. Pide `rpc/informe` y se actualiza cada 5 min.
@@ -104,10 +105,18 @@ Según `pg_stat_statements` del primer día, el 80% del tiempo de la base se iba
 - Ahora la carga inicial lee la tabla `reportes` por su índice de fecha y el navegador se queda con el último reporte de cada vecino. El resultado es el mismo.
 - `cambios` (8%) se sirve desde `cambios_cache` vía `rpc/cambios_rapidos`, que pg_cron recalcula cada 2 min. Si el parche no está, la app usa la vista como antes.
 - La vista `ultimos` sigue disponible para la API pública.
-- El informe muestra como cifra principal de árboles las zonas de ~100 m donde 2 o más vecinos distintos reportaron un árbol (`arboles.confirmados` y `arboles.conf_urg` en `rpc/informe`). El conteo bruto de reportes vigentes queda como dato secundario, porque la pregunta del árbol es obligatoria y repite árboles. Para ver todas las variantes: `arboles-conservador.sql`.
+- El informe muestra como cifra principal de árboles las zonas de ~100 m donde 2 o más vecinos distintos reportaron un árbol (`arboles.confirmados` y `arboles.conf_urg` en `rpc/informe`). El conteo bruto de reportes vigentes queda como dato secundario, porque la pregunta del árbol es obligatoria y repite árboles. Para ver todas las variantes: `sql/consultas/arboles-conservador.sql`.
 - Parche 10: en todo el sitio los árboles se cuentan igual, como puntos confirmados. Eso incluye las barras por urgencia (`arboles.conf_niv`, cada punto en su nivel más urgente), el ranking de barrios del informe, el Resumen, la lista y los recuadros de barrio del mapa, y el total de la ciudad en `stats.arb_conf`. El mapa sigue mostrando también los puntos con un solo reporte.
 
 ## Gran Asunción (parche 11)
 - Códigos de barrio del INE: Asunción `00` + 5 dígitos; Central `11` + distrito + área + barrio (8 dígitos). El parche 11 habilita los dos formatos en `reportes` y `puntos`.
 - Los reportes viejos de esas ciudades se guardaron sin barrio. El mapa los ubica al cargarlos, con un índice por zonas de ~1 km, sin tocar la base. Los rankings del informe en vivo siguen usando el barrio guardado en la base, así que esos reportes viejos todavía no entran en ellos.
 - Rendimiento medido con 30 mil reportes y el procesador del celular simulado 4 veces más lento: carga en 2,1 s y repinta en ~75 ms. Para lograrlo, la lista de barrios se arma solo al abrirla y los nombres de barrio se crean solo con zoom 14 o más, para los barrios que están en pantalla.
+
+## Panel técnico (parche 13)
+- `panel.html`: uso del sitio (personas en simultáneo, visitas, cuántas reportan), tipos de actualización, reportes por hora, árboles sin depurar y estado de la base. Es público pero no está enlazado desde el mapa.
+- `rpc/panel` devuelve el informe completo, con `uso` y `tecnico`. Lo técnico se recalcula como mucho cada 5 min (`panel_cache`). El `rpc/informe` público ya no incluye `uso`.
+
+## Gran Asunción en la base
+- `barrios_geo` guarda los 221 barrios de Central con PostGIS. Un disparador (`asignar_barrio`) le pone barrio a todo reporte que llegue sin él, y la instalación ubica los reportes viejos.
+- El informe suma `ciudades` (Asunción y las 9 ciudades) y sus rankings incluyen los barrios de Central.

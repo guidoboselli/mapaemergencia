@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="author" content="Guido Boselli">
+<meta name="format-detection" content="telephone=no, address=no, email=no">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14181d">
 <title>Mapa de emergencia · Gran Asunción</title>
@@ -273,12 +274,25 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 </section>
 
 <style>
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:2px 0 12px}
+.stats{display:block;margin:2px 0 8px}.stats .wide{display:flex;align-items:baseline;gap:8px;background:none;padding:0 2px}.stats .wide b{font-size:26px}.stats .wide span{font-size:14px;color:var(--mut)}
 .stat{background:var(--bg2);border-radius:12px;padding:10px}
 .stat b{display:block;font-size:22px;line-height:1.1;font-variant-numeric:tabular-nums}
 .stat span{font-size:12.5px;color:var(--mut)}
 .search{width:100%;border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:var(--bg);font-size:16px;margin-bottom:8px}
-.charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px}
+.charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}.opline{grid-column:1/-1;font-size:13px;color:var(--mut);text-align:center;margin-top:-2px}.opline span{white-space:nowrap}.opline b{color:var(--ink)}
+.perres{display:flex;align-items:center;gap:8px;margin:0 0 4px}.perres>span{font-size:13px;color:var(--mut);flex:none}
+.perchips{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;background:var(--bg2);border-radius:10px;padding:3px;flex:1}.perchips::-webkit-scrollbar{display:none}
+.perchips button{flex:1 1 0;min-width:0;border:0;background:none;border-radius:8px;font-size:13.5px;padding:6px 2px;color:var(--ink);min-height:32px;white-space:nowrap}
+.perchips button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:650}
+.perexp{font-size:12.5px;color:var(--mut);margin:2px 0 10px}
+.novres{background:var(--bg2);border-radius:10px;padding:8px 10px;font-size:13px;margin:0 0 12px;line-height:1.35}.novres .nt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.novres b{margin-right:4px}.novres a{white-space:nowrap}
+.ciud{background:var(--bg2);border-radius:12px;padding:10px 12px;margin:0 0 8px}.ciud>b{display:block;font-size:14px;margin-bottom:4px}
+.ciud button{display:grid;grid-template-columns:minmax(0,1fr) 34% 40px;gap:8px;align-items:center;width:100%;border:0;border-top:1px solid var(--line);background:none;padding:7px 0;text-align:left;color:var(--ink);font-size:14px}
+.ciud button:first-of-type{border-top:0}.ciud .sw{width:10px;height:10px;border-radius:3px}
+.ciud .cn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ciud .cn small{display:block;font-size:11.5px;color:var(--mut)}.ciud .cb{height:10px;background:var(--line);border-radius:5px;overflow:hidden}.ciud .cb i{display:block;height:100%;border-radius:5px}.ciud .cp{font-weight:650;font-size:13.5px;text-align:right;font-variant-numeric:tabular-nums}.ciud .ch{display:grid;grid-template-columns:minmax(0,1fr) 34% 40px;gap:8px;font-size:11.5px;color:var(--mut);margin-bottom:2px}.ciud .ch span:last-child{text-align:right}
+.buscar{width:100%;margin:0 0 6px}
+.inflink{display:flex;width:100%;justify-content:center;gap:6px;margin:0 0 10px;text-decoration:none}
+.vertodos{display:flex;width:100%;justify-content:center;margin:6px 0 4px}
 .dn{background:var(--bg2);border-radius:12px;padding:10px 6px 8px;text-align:center}
 .dn svg{width:82px;height:82px;display:block;margin:0 auto}
 .dn b{display:block;font-size:14px;margin-top:4px}
@@ -346,22 +360,23 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 <section class="sheet" id="sheetList" aria-labelledby="hList" role="dialog" aria-modal="true">
   <div class="grab"></div>
   <div class="sh"><h2 id="hList">Resumen</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div class="perres"><div class="perchips" id="perRes" role="group" aria-label="Período"></div></div>
+  <p class="perexp" id="perExp"></p>
+  <div class="novres" id="novRes" hidden></div>
   <div class="stats" id="stats"></div>
-  <p id="statsAll" style="margin:-4px 0 12px;font-size:13px;color:var(--mut)"></p>
   <div class="charts" id="charts"></div>
-  <a class="btn primary" href="informe.html" target="_blank" rel="noopener" style="display:flex;width:100%;margin:0 0 10px;justify-content:center;text-decoration:none">Ver informe en vivo con evolución</a>
-  <div class="prog" id="evo"></div>
-  <div class="prog" id="prog"></div>
-  <div class="prog" id="arbRes" hidden></div>
-  <h3 class="lh">Barrios</h3>
-  <div class="ctl"><input class="search" id="q" type="search" placeholder="Buscar barrio…" aria-label="Buscar barrio" autocomplete="off">
-    <select id="sort" aria-label="Ordenar barrios"><option value="crit">Más críticos</option><option value="ok">Menos críticos</option><option value="n">Más reportes</option><option value="arb">Más árboles caídos</option><option value="az">A–Z</option></select></div>
-  <div class="ay-f" id="colF"><button class="chip sm" data-c="" aria-pressed="true">Todos</button><button class="chip sm" data-c="bad" aria-pressed="false"><i class="cd" style="background:#d7263d"></i>Rojo</button><button class="chip sm" data-c="mid" aria-pressed="false"><i class="cd" style="background:#f0b400"></i>Amarillo</button><button class="chip sm" data-c="ok" aria-pressed="false"><i class="cd" style="background:#1f9d55"></i>Verde</button></div>
+  <a class="btn primary inflink" href="informe.html" target="_blank" rel="noopener">Ver informe en vivo</a>
+  <div class="ciud" id="ciud"></div>
+  <h3 class="lh" id="rkH">Barrios más críticos</h3>
+  <input class="search buscar" id="q" type="search" placeholder="Buscar mi barrio…" aria-label="Buscar barrio" autocomplete="off">
   <ul class="rk" id="rk"></ul>
-  <div class="subh" id="ndH"></div>
-  <ul class="rk" id="rkNd"></ul>
-  <div class="open" id="open">
-    <h3>Datos abiertos</h3>
+  <p id="statsAll" style="margin:10px 0 4px;font-size:13px;color:var(--mut);text-align:center"></p>
+  <div hidden>
+    <select id="sort"><option value="crit">Más críticos</option></select><div id="colF"></div>
+    <button id="verTodos"></button><div id="ndH"></div><ul id="rkNd"></ul><div id="prog"></div><div id="arbRes"></div>
+  </div>
+  <details class="open" id="open">
+    <summary>Datos abiertos y descargas</summary>
     <p>Iniciativa ciudadana independiente, no oficial. Todos los reportes son públicos y anónimos, con licencia libre (CC BY 4.0). Descargalos para analizarlos en Excel, QGIS o Power BI.</p>
     <div class="dl">
       <button class="btn ghost" data-dl="barrios-csv">Resumen por barrio <small>CSV · período elegido</small></button>
@@ -375,10 +390,10 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
     </div>
     <p class="err" id="dlMsg" role="status" style="color:var(--mut)"></p>
     <p class="api" id="api"></p>
-  </div>
+  </details>
 </section>
 <style>
-.open{margin-top:18px;border-top:2px solid var(--ink);padding-top:12px}
+.open{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}.open summary{cursor:pointer;font-weight:650;font-size:15px;padding:6px 0;list-style:none}.open summary::-webkit-details-marker{display:none}.open summary::after{content:" ▾";color:var(--mut)}.open[open] summary::after{content:" ▴"}.open[open] summary{margin-bottom:6px}
 .open h3{margin:0 0 4px;font-size:17px}
 .open p{font-size:13.5px;color:var(--mut);margin:0 0 10px}
 .dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
@@ -398,7 +413,9 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .ig .t{flex:1;font-size:15px}.ig .t small{display:block;color:var(--mut);font-size:13px}
 .ig a{flex:none;min-height:44px;min-width:44px;padding:0 14px;border-radius:12px;display:inline-flex;align-items:center;font-weight:650;text-decoration:none;background:var(--acc);color:#fff;white-space:nowrap}
 .ig a.wa2{background:#1fa855}
+.about .mas{display:block;margin-top:8px;font-size:13px}
 .nov{margin:10px 0 12px;font-size:13.5px}.nov b{font-size:13.5px}.nov ul{list-style:none;margin:4px 0 4px;padding:0}.nov li{display:grid;grid-template-columns:42px 1fr;gap:6px;padding:3px 0;border:0;line-height:1.35}.nov li span{color:var(--mut,#667);font-variant-numeric:tabular-nums}.nov a{font-size:13px}
+a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important;pointer-events:none}
 .tips{margin:6px 0 0;padding-left:20px;font-size:14.5px}.tips li{margin:6px 0;display:list-item;border:0;padding:0}
 .upd{font-size:12px;color:var(--mut);margin-top:14px}
 </style>

@@ -225,7 +225,7 @@ const Supa = {
     if (error) throw error; return data;
   },
   async loadCambios() {
-    // primero la copia guardada (parche 9); si no existe, la vista
+    // primero la copia guardada ; si no existe, la vista
     if (cambiosRapidos) {
       const { data, error } = await sb.rpc("cambios_rapidos");
       if (!error && Array.isArray(data)) return data;
@@ -429,6 +429,42 @@ function renderLegend() {
   $("#legend").style.display = est || arb ? "" : "none";
 }
 
+/* ---------- Resumen: período, novedad y ciudades ---------- */
+function renderPeriodo() {
+  const sel = $("#win"), el = $("#perRes"); if (!el || !sel) return;
+  if (!el.children.length) {
+    el.innerHTML = [...sel.options].map((o) => `<button data-v="${esc(o.value)}" aria-pressed="false">${esc(o.textContent)}</button>`).join("");
+    el.addEventListener("click", (e) => { const b = e.target.closest("button[data-v]"); if (!b) return; sel.value = b.dataset.v; sel.dispatchEvent(new Event("change")); });
+  }
+  [...el.children].forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === sel.value));
+  $("#perExp").textContent = `Cifras con el último reporte de cada vecino en ${perTxt()}. Elegí otro período arriba.`;
+  const nov = (C.NOVEDADES || [])[0], nb = $("#novRes");
+  if (nb && nov) { nb.hidden = false; nb.innerHTML = `<div class="nt"><b>Novedad ${esc(nov.fecha)}</b>${esc(nov.titulo || nov.texto)}</div>`; }
+}
+function renderCiudades() {
+  const el = $("#ciud"); if (!el) return;
+  const by = {};
+  for (const f of FEATS) {
+    const c = f.properties.ciudad || "Asunción", a = AGG[f.properties.id]; if (!a) continue;
+    const o = by[c] || (by[c] = { c, n: 0, luz0: 0, agua0: 0, sen0: 0, sen1: 0 });
+    o.n += a.n; o.luz0 += a.luz0; o.agua0 += a.agua0; o.sen0 += a.sen0; o.sen1 += a.sen1;
+  }
+  const L = Object.values(by).filter((o) => o.n).sort((x, y) => y.n - x.n);
+  if (L.length < 2) { el.hidden = true; return; }
+  el.hidden = false;
+  const v = (o) => { if (o.n < MIN) return null; const sen = (o.sen0 + 0.5 * o.sen1) / o.n;
+    return view.mode === "luz" ? o.luz0 / o.n : view.mode === "agua" ? o.agua0 / o.n : view.mode === "senal" ? sen : 0.5 * o.luz0 / o.n + 0.35 * o.agua0 / o.n + 0.15 * sen; };
+  el.innerHTML = `<b>Por ciudad</b><div class="ch"><span></span><span>sin luz</span><span></span></div>${L.map((o) => { const p = o.luz0 / o.n;
+    return `<button data-ciudad="${esc(o.c)}"><span class="cn">${esc(o.c)}<small>${fmt(o.n)} vecinos</small></span><span class="cb"><i style="width:${Math.round(p * 100)}%;background:${colorFor(o.n >= MIN ? p : null)}"></i></span><span class="cp">${pct(p)}</span></button>`; }).join("")}`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".ciud button[data-ciudad]"); if (!b) return;
+  const l = ciudLayer.getLayers().find((x) => x.feature.properties.nombre === b.dataset.ciudad);
+  closeSheets(); if (l) map.fitBounds(l.getBounds(), { paddingTopLeft: [10, TOPPAD], paddingBottomRight: [10, 90] });
+});
+let verTodos = false;
+$("#verTodos").addEventListener("click", () => { verTodos = true; renderList(true); });
+
 /* ---------- lista de barrios ---------- */
 function renderList(forzar) {
   if (!forzar && !$("#sheetList").classList.contains("show")) return;   // cerrada: se arma al abrirla
@@ -446,13 +482,8 @@ function renderList(forzar) {
   const band = (v) => (v >= 0.6 ? "bad" : v >= 0.3 ? "mid" : "ok");
   const withData = ids.filter((id) => value(AGG[id]) != null && (!view.col || band(value(AGG[id])) === view.col)).sort(cmp);
   const red = ids.filter((id) => value(AGG[id]) != null && value(AGG[id]) >= 0.6).length;
-  renderCharts(all); renderProgreso(); renderEvo(); renderArbRes(); renderArboles();
-  const inAsu = all.filter((r) => BY_ID[r.barrio_id]);
-  const sinLuz = inAsu.length ? inAsu.filter((r) => !r.luz).length / inAsu.length : null;
-  $("#stats").innerHTML = `
-    <div class="stat"><b>${fmt(all.length)}</b><span>vecinos con reporte (${perShort()})</span></div>
-    <div class="stat"><b style="color:${COL.bad}">${red}</b><span>barrios en rojo</span></div>
-    <div class="stat"><b>${sinLuz == null ? "–" : pct(sinLuz)}</b><span>vecinos sin luz</span></div>`;
+  renderPeriodo(); renderCharts(all); renderProgreso(); renderArbRes(); renderArboles(); renderCiudades();
+  $("#stats").innerHTML = `<div class="stat wide"><b>${fmt(all.length)}</b><span>vecinos reportaron en ${perTxt()}</span></div>`;
   const q = $("#q").value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
   const match = (id) => !q || nomB(BY_ID[id]).toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").includes(q);
   const item = (id) => {
@@ -461,8 +492,11 @@ function renderList(forzar) {
     return `<li><button data-id="${esc(id)}"><span class="sw" style="background:${colorFor(v)}"></span><span class="nm">${esc(nomB(f))}</span><span class="n">${a.n} rep.${ABB[id] ? ` · <span class="na" style="color:${ABB[id].graves ? COL.bad : "inherit"}">${ABB[id].cuadras} árbol${ABB[id].cuadras > 1 ? "es" : ""} conf.</span>` : ""}</span>
       ${a.n ? `<span class="bars">${b("Sin luz", a.luz0)}${b("Sin agua", a.agua0)}${b("Mala señal", a.sen0 + 0.5 * a.sen1)}</span>` : ""}</button></li>`;
   };
-  $("#rk").innerHTML = withData.filter(match).map(item).join("") || `<li style="padding:14px 2px;color:var(--mut)">${q ? "Ningún barrio con datos coincide." : "Todavía no hay barrios con " + MIN + " o más reportes. ¡Reportá y compartí el link!"}</li>`;
-  const nd = view.col ? [] : ids.filter((id) => value(AGG[id]) == null && match(id)).sort((x, y) => (view.sort === "n" ? AGG[y].n - AGG[x].n : 0) || nm(x).localeCompare(nm(y), "es"));
+  // sin búsqueda: los 5 más críticos; con búsqueda: todos los que coinciden (también los de pocos reportes)
+  const lista = q ? ids.filter(match).sort((x, y) => (value(AGG[y]) ?? -1) - (value(AGG[x]) ?? -1) || nm(x).localeCompare(nm(y), "es")).slice(0, 30) : withData.slice(0, 5);
+  $("#rkH").textContent = q ? "Resultados" : "Barrios más críticos";
+  $("#rk").innerHTML = lista.map(item).join("") || `<li style="padding:14px 2px;color:var(--mut)">${q ? "Ningún barrio con datos coincide." : "Todavía no hay barrios con " + MIN + " o más reportes. ¡Reportá y compartí el link!"}</li>`;
+  const nd = true ? [] : ids.filter((id) => value(AGG[id]) == null && match(id)).sort((x, y) => (view.sort === "n" ? AGG[y].n - AGG[x].n : 0) || nm(x).localeCompare(nm(y), "es"));
   $("#ndH").textContent = nd.length ? "Con pocos o ningún reporte (" + nd.length + ")" : "";
   $("#rkNd").innerHTML = nd.map(item).join("");
 }
@@ -480,7 +514,7 @@ function donut(segs) {
 }
 function renderCharts(all) {
   const n = all.length;
-  if (!n) { $("#charts").innerHTML = `<p style="grid-column:1/-1;margin:0;color:var(--mut);font-size:14px">Los gráficos aparecen con los primeros reportes.</p>`; return; }
+  if (!n) { $("#charts").innerHTML = ""; return; }
   const c = (f) => all.filter(f).length;
   const luz0 = c((r) => !r.luz), agua0 = c((r) => !r.agua), s = [0, 1, 2].map((L) => c((r) => lvl(r) === L));
   const leg = (items) => items.map(([col, t, v]) => `<small><i style="background:${col}"></i>${t} ${pct(v / n)}</small>`).join("");
@@ -490,6 +524,9 @@ function renderCharts(all) {
     box("Luz", [{ v: luz0, c: COL.bad }, { v: n - luz0, c: COL.ok }], [[COL.bad, "Sin", luz0], [COL.ok, "Con", n - luz0]]) +
     box("Agua", [{ v: agua0, c: COL.bad }, { v: n - agua0, c: COL.ok }], [[COL.bad, "Sin", agua0], [COL.ok, "Con", n - agua0]]) +
     box("Señal", [{ v: s[0], c: COL.bad }, { v: s[1], c: COL.mid }, { v: s[2], c: COL.ok }], [[COL.bad, "Sin", s[0]], [COL.mid, "Va y viene", s[1]], [COL.ok, "Buena", s[2]]]) +
+    (ops.length > 1 ? `<div class="opline">Sin señal: ${ops.filter((x) => x.n >= MIN).map((x) => `<span>${opDot(x.o)}${esc(x.o)} <b>${pct(x.l[0] / x.n)}</b></span>`).join(" · ")}</div>` : "");
+  return;
+  $("#charts").innerHTML =
     (ops.length ? `<div class="opc"><b>Señal por operadora</b>${ops.map((x) => `<div class="opr"><span>${opDot(x.o)}${esc(x.o)}</span><span class="sb">${[[2, COL.ok], [1, COL.mid], [0, COL.bad]].map(([L, col]) => `<i style="width:${(x.l[L] / x.n) * 100}%;background:${col}"></i>`).join("")}</span><span>${x.n}</span></div>`).join("")}
       <small style="display:block;margin-top:6px;font-size:11.5px;color:var(--mut)"><i class="cd" style="background:${COL.ok}"></i>Buena <i class="cd" style="background:${COL.mid};margin-left:6px"></i>Va y viene <i class="cd" style="background:${COL.bad};margin-left:6px"></i>Sin señal · número = reportes</small></div>` : "");
 }
@@ -748,7 +785,7 @@ function closeSheets(keepScrim) {
 $("#scrim").addEventListener("click", () => closeSheets());
 $$("[data-close]").forEach((b) => b.addEventListener("click", () => closeSheets()));
 addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
-$("#openList").addEventListener("click", () => { renderList(true); openSheet("#sheetList"); loadEvo(); loadCambios(); });
+$("#openList").addEventListener("click", () => { verTodos = false; renderList(true); openSheet("#sheetList"); loadCambios(); });
 $("#openReport").addEventListener("click", () => { resetForm(); openSheet("#sheetReport"); });
 
 /* ---------- formulario de reporte ---------- */
@@ -1285,11 +1322,11 @@ function renderInfo() {
     return `<li><span class="t">${esc(it.nombre)}${it.detalle ? `<small>${esc(it.detalle)}</small>` : ""}</span>${act}</li>`;
   }).join("")}</ul>`).join("");
   const tips = (C.CONSEJOS || []).length ? `<h3>Consejos durante el corte</h3><ul class="tips">${C.CONSEJOS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : "";
-  const about = `<div class="about"><b>Iniciativa ciudadana independiente</b>, no oficial. Reportes anónimos de vecinos, sin verificar. Código y datos abiertos. <b>Emergencias: 911.</b> <a href="terminos.html" target="_blank" rel="noopener">Términos y privacidad</a>${REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""}.</div>`;
+  const about = `<div class="about"><b>Iniciativa ciudadana independiente</b>, no oficial. Reportes anónimos de vecinos, sin verificar. Código y datos abiertos. <b>Emergencias: 911.</b> <a href="terminos.html" target="_blank" rel="noopener">Términos y privacidad</a>${REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""}<span class="mas"><a href="informe.html" target="_blank" rel="noopener">Informe en vivo</a> · <a href="panel.html" target="_blank" rel="noopener">Panel técnico</a></span></div>`;
   const arbol = C.ARBOLES_WA ? `<button class="btn arbol" id="arbolBtn"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 20v-6M11 14c-4 0-6-2.5-6-5.2C5 6 7.6 3 11 3s6 3 6 5.8C17 11.5 15 14 11 14z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>¿Árbol caído? Avisá a la Municipalidad<small>Marcás el lugar y se abre WhatsApp con la ubicación</small></span></button>` : "";
   const nov = (C.NOVEDADES || []).slice(0, 2);
   const novs = nov.length ? `<div class="nov"><b>Novedades</b><ul>${nov.map((n) => `<li><span>${esc(n.fecha)}</span>${esc(n.texto)}</li>`).join("")}</ul>${REPO ? `<a href="${esc(REPO.replace(/\/$/, ""))}/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Ver todas las actualizaciones</a>` : ""}</div>` : "";
-  $("#infoBody").innerHTML = about + novs + arbol + groups + tips + `<p class="upd">Números verificados el 11/12/2026. Si algo cambió, avisá a quien administra este mapa.</p>`;
+  $("#infoBody").innerHTML = about + arbol + groups + tips + `<p class="upd">Números verificados el 11/12/2026. Si algo cambió, avisá a quien administra este mapa.</p>`;
 }
 renderInfo();
 const PICK_ARBOL = { sheet: "#sheetInfo", done: (c) => {
@@ -1547,7 +1584,7 @@ setInterval(() => { try { nudgeCheck(); } catch (e) {} }, 5 * 60000);
 document.addEventListener("visibilitychange", () => {
   if (!DEMO && document.visibilityState === "visible" && Date.now() - lastFull > 10 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadStats(); }
 });
-/* ---------- contador anónimo de visitas (requiere supabase-parche-7.sql) ----------
+/* ---------- contador anónimo de visitas ----------
    Al abrir: 1 registro. Mientras el mapa está en pantalla: 1 "ping" cada 5 min,
    para saber cuánta gente hay en simultáneo. Si falla, no pasa nada. */
 (function () {

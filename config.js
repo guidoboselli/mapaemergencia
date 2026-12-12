@@ -10,7 +10,7 @@
 
 window.CONFIG = {
   SUPABASE_URL: "https://whllvpsufbhwyethggkf.supabase.co",
-  // clave "anon public" (es pública por diseño; la seguridad está en las reglas de supabase.sql)
+  // clave "anon public" (es pública por diseño; la seguridad está en las reglas de sql/instalar.sql)
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndobGx2cHN1ZmJod3lldGhnZ2tmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5OTAxMjUsImV4cCI6MjExMjU2NjEyNX0.1OMxtvzHwoYBLfFUZHIa-kqmTCVZCHOM_3rXXBUKZ7Y",
 
   // Aviso manual arriba del mapa (dejá "" para no mostrar nada). Ej: "ANDE informa: 60% repuesto en zona sur"
@@ -29,12 +29,12 @@ window.CONFIG = {
   CORTE_ETIQUETA: "el martes 21 h",
 
   // Pregunta opcional "¿Hay un árbol caído en tu cuadra?" en el reporte
-  PREGUNTA_ARBOL: true,    // requiere supabase-parche-4.sql
-  // Foto opcional del árbol (requiere también supabase-parche-5.sql)
-  FOTOS_ARBOL: true,       // requiere supabase-parche-5.sql
-  // "¿Dónde está el árbol?": en mi cuadra / en otro lugar (requiere supabase-parche-6.sql)
+  PREGUNTA_ARBOL: true,
+  // Foto opcional del árbol
+  FOTOS_ARBOL: true,
+  // "¿Dónde está el árbol?": en mi cuadra / en otro lugar
   UBICACION_ARBOL: true,
-  // contador anónimo de visitas (requiere supabase-parche-7.sql)
+  // contador anónimo de visitas
   CONTAR_VISITAS: true,
 
   // Puntos de ayuda (locales con internet, carga, agua…). false = oculto
@@ -49,10 +49,11 @@ window.CONFIG = {
   // Link oficial del sitio (el que se comparte) y repositorio público del código
   SITIO_URL: "https://mapaemergencia.org",
   REPO_URL: "https://github.com/guidoboselli/mapaemergencia",
-  // Novedades: en Info se muestran las 2 primeras. La lista completa está en CHANGELOG.md
+  // Novedades: en Info se muestran las 2 primeras (texto); en el Resumen, la primera en una línea (titulo).
+  // La lista completa está en CHANGELOG.md
   NOVEDADES: [
-    { fecha: "12/12", texto: "Sumamos el área metropolitana: más de 4 de cada 10 reportes llegaban de fuera de Asunción. Ya se ven los barrios de Lambaré, Fernando de la Mora, Villa Elisa, Luque, San Lorenzo, Ñemby, Mariano Roque Alonso, San Antonio y Capiatá." },
-    { fecha: "12/12", texto: "Árboles caídos: ahora se cuentan los confirmados por 2 o más vecinos. El mapa carga más liviano." }
+    { fecha: "12/12", titulo: "Sumamos el área metropolitana", texto: "Sumamos el área metropolitana: más de 4 de cada 10 reportes llegaban de fuera de Asunción. Ya se ven los barrios de Lambaré, Fernando de la Mora, Villa Elisa, Luque, San Lorenzo, Ñemby, Mariano Roque Alonso, San Antonio y Capiatá." },
+    { fecha: "12/12", titulo: "Resumen renovado", texto: "Resumen renovado, más simple: el período a la vista, gráficos de luz, agua y señal, cifras por ciudad y los 5 barrios más críticos." }
   ],
 
   TEXTO_COMPARTIR: "Reportá si tenés luz, agua y señal en tu barrio. Mapa colaborativo del Gran Asunción (iniciativa ciudadana):",

@@ -106,6 +106,7 @@ button{cursor:pointer}
       </select>
     </div>
     <div class="frow" id="ops"></div>
+    <div class="map-warning" id="mapWarning" hidden><span role="status">No cargaron las calles. Podés consultar los barrios.</span> <button type="button" class="chip sm">Ver lista de barrios</button></div>
   </nav>
 </div>
 
@@ -118,6 +119,8 @@ button{cursor:pointer}
 .blabel{background:none;border:0;box-shadow:none;color:#1b1f24;font-weight:650;font-size:12px;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;padding:0;display:none;white-space:nowrap}
 .blabel::before{display:none}.showlabels .blabel{display:block}
 .clabel{background:rgba(255,255,255,.82);border:0;box-shadow:0 1px 3px rgba(0,0,0,.18);border-radius:6px;color:#1b1f24;font-weight:700;font-size:11.5px;padding:2px 6px;white-space:nowrap;pointer-events:none}.clabel::before{display:none}
+.map-warning{background:var(--bg);color:var(--ink);padding:4px 10px;font-size:14px;border-bottom:1px solid var(--line)}
+.map-warning button{min-height:44px}
 .legend.hide{display:none}.legend{position:fixed;z-index:900;left:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12px;line-height:1.6;box-shadow:0 2px 8px #0002}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .legend b{display:block;font-size:12px}
@@ -223,13 +226,14 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .err{color:var(--bad);font-size:14px;min-height:20px;margin:10px 0 4px}
 .send{width:100%;margin-top:4px}
 .prev{font-size:13px;color:var(--mut);margin:0 0 6px}
+.done [hidden]{display:none}
 .done{text-align:center;padding:14px 4px 4px}
 .done h3{margin:8px 0 4px;font-size:20px}
 .done p{color:var(--mut);margin:0 0 16px}
 .wa{background:#1fa855;color:#fff;width:100%;text-decoration:none}
 .privacy{font-size:12.5px;color:var(--mut);margin:12px 0 0}.privacy a{color:var(--acc)}.privacy b{color:var(--ink)}
 </style>
-<section class="sheet" id="sheetReport" aria-labelledby="hReport" role="dialog" aria-modal="true">
+<section class="sheet" inert id="sheetReport" aria-labelledby="hReport" role="dialog" aria-modal="true">
   <div class="grab"></div>
   <div class="sh"><h2 id="hReport">Mi situación ahora</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
   <div class="quick" id="quick" hidden>
@@ -240,7 +244,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   </div>
   <div id="formWrap">
     <p class="or" id="orTxt" hidden>o cambiá todo tu reporte:</p>
-    <p class="prev" id="prev"></p>
+    <p class="prev" id="prev" tabindex="-1"></p>
     <div class="loc" id="locBox"><svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s-6-6.2-6-10.2a6 6 0 0 1 12 0C16 11.8 10 18 10 18z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
       <div class="t" id="locTxt">¿Dónde estás?<small>Necesitamos tu ubicación aproximada (se redondea a ~100 m)</small></div></div>
     <div class="locbtns">
@@ -265,8 +269,9 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   </div>
   <div class="done" id="doneWrap" hidden>
     <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="#1f9d55"/><path d="M17 29l7 7 15-16" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    <h3>¡Gracias! Reporte enviado</h3>
+    <h3 role="status">¡Gracias! Reporte enviado</h3>
     <p>Volvé a reportar cuando vuelva la luz, el agua o la señal. Cuantos más vecinos reporten, más preciso es el mapa.</p>
+    <button class="btn primary send" type="button" id="editRejected" hidden>Revisar y reintentar</button>
     <a class="btn wa" id="waBtn" href="#" target="_blank" rel="noopener">Compartir por WhatsApp</a>
     <button class="btn ghost" style="width:100%;margin-top:8px" data-close>Ver el mapa</button>
   </div>
@@ -343,7 +348,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .bar i{display:block;height:100%;background:var(--bad)}
 .subh{font-size:13px;color:var(--mut);margin:14px 0 4px;font-weight:600}
 </style>
-<section class="sheet" id="sheetList" aria-labelledby="hList" role="dialog" aria-modal="true">
+<section class="sheet" inert id="sheetList" aria-labelledby="hList" role="dialog" aria-modal="true">
   <div class="grab"></div>
   <div class="sh"><h2 id="hList">Resumen</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
   <div class="stats" id="stats"></div>
@@ -402,7 +407,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .tips{margin:6px 0 0;padding-left:20px;font-size:14.5px}.tips li{margin:6px 0;display:list-item;border:0;padding:0}
 .upd{font-size:12px;color:var(--mut);margin-top:14px}
 </style>
-<section class="sheet" id="sheetInfo" aria-labelledby="hInfo" role="dialog" aria-modal="true">
+<section class="sheet" inert id="sheetInfo" aria-labelledby="hInfo" role="dialog" aria-modal="true">
   <div class="grab"></div>
   <div class="sh"><h2 id="hInfo">Info útil</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
   <div class="ig" id="infoBody"></div>
@@ -438,7 +443,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .chk{display:flex;gap:10px;align-items:flex-start;font-size:15px;margin-top:14px}
 .chk input{width:22px;height:22px;flex:none;margin:1px 0 0}
 </style>
-<section class="sheet" id="sheetAyuda" aria-labelledby="hAyuda" role="dialog" aria-modal="true">
+<section class="sheet" inert id="sheetAyuda" aria-labelledby="hAyuda" role="dialog" aria-modal="true">
   <div class="grab"></div>
   <div class="sh"><h2 id="hAyuda">Puntos de ayuda</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
   <p style="margin:0 0 10px;font-size:14px;color:var(--mut)">Locales y vecinos que ofrecen internet, carga de celulares, agua, comida y más. Confirmá si siguen activos cuando pases.</p>
@@ -446,7 +451,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <div class="ay-f" id="ayFilter"></div>
   <ul class="ayl" id="ayList"></ul>
 </section>
-<section class="sheet" id="sheetPunto" aria-labelledby="hPunto" role="dialog" aria-modal="true">
+<section class="sheet" inert id="sheetPunto" aria-labelledby="hPunto" role="dialog" aria-modal="true">
   <div class="grab"></div>
   <div class="sh"><h2 id="hPunto">Cargar punto de ayuda</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
   <div id="ptForm">

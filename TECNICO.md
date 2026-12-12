@@ -111,3 +111,41 @@ Según `pg_stat_statements` del primer día, el 80% del tiempo de la base se iba
 - Códigos de barrio del INE: Asunción `00` + 5 dígitos; Central `11` + distrito + área + barrio (8 dígitos). El parche 11 habilita los dos formatos en `reportes` y `puntos`.
 - Los reportes viejos de esas ciudades se guardaron sin barrio. El mapa los ubica al cargarlos, con un índice por zonas de ~1 km, sin tocar la base. Los rankings del informe en vivo siguen usando el barrio guardado en la base, así que esos reportes viejos todavía no entran en ellos.
 - Rendimiento medido con 30 mil reportes y el procesador del celular simulado 4 veces más lento: carga en 2,1 s y repinta en ~75 ms. Para lograrlo, la lista de barrios se arma solo al abrirla y los nombres de barrio se crean solo con zoom 14 o más, para los barrios que están en pantalla.
+
+## Pruebas locales de navegador
+
+Las pruebas sirven el proyecto en un puerto local, desactivan Supabase y simulan el fondo de calles. No envían reportes a producción. Ejecutan flujos de escritorio y móvil emulado, incluida la reconexión, un rechazo de envío y la recuperación del reporte.
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python pruebas/navegador.py
+```
+
+Para usar un Chromium ya instalado, definí `CHROMIUM_PATH` con la ruta del ejecutable.
+
+### Reportes desde el celular
+
+| Caso | Qué ve quien reporta | Qué conserva la app |
+| --- | --- | --- |
+| Envío confirmado | «¡Gracias! Reporte enviado» | El último reporte confirmado se usa en el mapa y en la actualización rápida. |
+| Sin conexión o con espera por el límite de envíos | «Guardado en tu teléfono» o «Reporte pendiente» | Un reporte en cola por navegador. Se reintenta cuando vuelve la conexión o termina la espera, mientras la página está abierta. No cuenta en el mapa hasta confirmarse. |
+| Sin conexión y sin almacenamiento disponible | «No se envió ni se pudo guardar» | El formulario abierto conserva las respuestas. Si se cierra o recarga la página, no hay copia en disco. |
+| El servidor rechaza un reporte en cola | «El reporte no se envió» | El reporte queda en el navegador. «Pendiente» → «Revisar y reintentar» recupera las respuestas y el comentario. No se insiste automáticamente tras el rechazo. |
+
+La cola sigue usando `sb_pending`; ahora guarda el reporte y su estado, y reconoce el formato anterior. Una cola en espera no se reemplaza con una nueva actualización. Las fotos nuevas que no se pudieron subir no quedan en la cola: la app avisa y puede enviar el reporte sin esa foto. No hay cambios en Supabase ni en las migraciones.
+
+### Mapa sin fondo y navegación por teclado
+
+- Si el proveedor principal no carga las calles, se prueba el de respaldo. Si no carga ninguno, se mantienen los barrios y aparece «Ver lista de barrios», que abre el Resumen.
+- `Tab` y `Mayús + Tab` recorren los controles del panel abierto. `Esc` cierra el panel y devuelve el foco al control que lo abrió. Si estás marcando una ubicación, `Esc` vuelve al formulario.
+
+### Casos de regresión y alcance
+
+- **Reconexión:** simular una caída, enviar un reporte y recargar la página. El reporte sigue pendiente hasta que se restablece el servicio. Tras el reintento, la cola se limpia.
+- **Almacenamiento bloqueado:** simular que el navegador no puede escribir. Verificar que no se muestre éxito ni se borre el comentario.
+- **Rechazo del servidor:** rechazar un envío pendiente, recargar y abrir «Pendiente». Corregir el comentario y reenviar; el reporte debe quedar confirmado con el texto corregido.
+- **Calles:** simular un proveedor caído y verificar el respaldo. Simular ambos caídos y abrir el resumen desde el aviso.
+- **Teclado:** abrir «Reportar», comprobar que `Mayús + Tab` no sale del panel y que `Esc` devuelve el foco al botón original.
+
+La suite usa Chromium de escritorio y una vista móvil emulada de 390 px. GPS, fondo del mapa y errores de envío se simulan. No verifica dispositivos físicos, la base de producción ni la entrega de reportes con la pestaña cerrada.

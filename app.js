@@ -30,7 +30,7 @@ const hoursSince = (iso) => (Date.now() - new Date(iso).getTime()) / 3.6e6;
 const median = (a) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
 };
 function ago(iso) {
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -132,7 +132,9 @@ const Demo = {
     const last = list.filter((x) => x.device_id === r.device_id).pop();
     if (last && Date.now() - new Date(last.created_at) < 60000) throw new Error("Esperá un minuto antes de volver a reportar.");
     const row = { ...r, created_at: new Date().toISOString() };
-    list.push(row); ls.set(this.key, list); return row;
+    list.push(row);
+    if (!ls.set(this.key, list)) throw new Error("No se guardó el reporte en modo prueba. Revisá el almacenamiento del navegador.");
+    return row;
   },
   subscribe() { setStatus(true); },
   pk: "sb_demo_puntos", vk: "sb_demo_votos",
@@ -343,14 +345,24 @@ const TILES = [
   { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", o: { maxZoom: 19, attribution: ATTR } },
   { url: "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", o: { maxZoom: 19, subdomains: "abc", attribution: ATTR + ' · <a href="https://www.hotosm.org/">HOT</a>' } }
 ];
-let tileIdx = 0, tileErr = 0, tileOk = 0;
+let tileIdx = 0;
 let base = L.tileLayer(TILES[0].url, TILES[0].o);
 function wireTiles(l) {
-  l.on("tileload", () => tileOk++);
-  l.on("tileerror", () => {
-    if (++tileErr >= 4 && tileOk < 2 && tileIdx < TILES.length - 1) {
-      map.removeLayer(l); tileIdx++; tileErr = tileOk = 0;
-      base = L.tileLayer(TILES[tileIdx].url, TILES[tileIdx].o); wireTiles(base); base.addTo(map).bringToBack();
+  let cargadas = 0, fallidas = 0;
+  l.on("loading", () => { cargadas = fallidas = 0; });
+  l.on("tileload", () => { cargadas++; $("#mapWarning").hidden = true; });
+  l.on("tileerror", () => { fallidas++; });
+  l.on("load", () => {
+    if (!fallidas || cargadas) return;
+    // Un desplazamiento puede pedir solo una tesela: no cambiar de proveedor
+    // si el mapa todavía muestra otras calles que sí cargaron.
+    if (l.getContainer()?.querySelector(".leaflet-tile-loaded")) return;
+    if (tileIdx < TILES.length - 1) {
+      map.removeLayer(l);
+      const t = TILES[++tileIdx];
+      base = L.tileLayer(t.url, t.o); wireTiles(base); base.addTo(map).bringToBack();
+    } else {
+      $("#mapWarning").hidden = false; layout();
     }
   });
 }
@@ -736,20 +748,47 @@ const layoutObs = new ResizeObserver(() => layout());
 layoutObs.observe($("#top")); layoutObs.observe($("#chrome"));
 
 /* ---------- hojas (sheets) ---------- */
-function openSheet(id) {
+let sheetOpener = null;
+function openSheet(id, opener = document.activeElement) {
+  if (!$(".sheet.show")) sheetOpener = opener;
   closeSheets(true);
-  $(id).classList.add("show"); $("#scrim").classList.add("show");
-  setTimeout(() => $(id).querySelector(".x").focus({ preventScroll: true }), 260);
+  const sheet = $(id);
+  sheet.inert = false;
+  sheet.classList.add("show"); $("#scrim").classList.add("show");
+  sheet.querySelector(".x").focus({ preventScroll: true });
 }
 function closeSheets(keepScrim) {
-  $$(".sheet").forEach((s) => s.classList.remove("show"));
-  if (!keepScrim) $("#scrim").classList.remove("show");
+  const active = $(".sheet.show");
+  if (!active) return;
+  if (!keepScrim && sheetOpener?.isConnected && sheetOpener.getClientRects().length)
+    sheetOpener.focus({ preventScroll: true });
+  active.classList.remove("show");
+  active.inert = true;
+  if (!keepScrim) { $("#scrim").classList.remove("show"); sheetOpener = null; }
 }
 $("#scrim").addEventListener("click", () => closeSheets());
 $$("[data-close]").forEach((b) => b.addEventListener("click", () => closeSheets()));
-addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
-$("#openList").addEventListener("click", () => { renderList(true); openSheet("#sheetList"); loadEvo(); loadCambios(); });
-$("#openReport").addEventListener("click", () => { resetForm(); openSheet("#sheetReport"); });
+addEventListener("keydown", (e) => {
+  const sheet = $(".sheet.show");
+  if (e.key === "Escape") {
+    if (picking) endPick();
+    else closeSheets();
+  }
+  if (e.key !== "Tab" || !sheet) return;
+  const items = [...sheet.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')]
+    .filter((el) => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
+  if (!items.length) return;
+  const edge = e.shiftKey ? items[0] : items[items.length - 1];
+  if (document.activeElement === edge || !sheet.contains(document.activeElement)) {
+    e.preventDefault();
+    (e.shiftKey ? items[items.length - 1] : items[0]).focus();
+  }
+});
+function openList(opener) { renderList(true); openSheet("#sheetList", opener); loadEvo(); loadCambios(); }
+$("#openList").addEventListener("click", (e) => openList(e.currentTarget));
+$("#mapWarning button").addEventListener("click", (e) => openList(e.currentTarget));
+$("#openReport").addEventListener("click", (e) => { resetForm(); openSheet("#sheetReport", e.currentTarget); });
+$("#editRejected").addEventListener("click", () => { resetForm(true); $("#prev").focus(); });
 
 /* ---------- formulario de reporte ---------- */
 if (UBIC_ON) { const sp = document.querySelector("#qArbol > span"); if (sp) sp.textContent = "¿Hay un árbol caído en tu cuadra o viste uno cerca?"; }
@@ -760,15 +799,21 @@ const form = { lat: null, lng: null, barrio: null, luz: null, agua: null, nivel:
 $("#desdeSel").innerHTML = DESDE.map((d) => `<button data-d="${d.k}" aria-pressed="false">${esc(d.t)}</button>`).join("");
 $("#desdeSel").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; form.desde = form.desde === b.dataset.d ? null : b.dataset.d; paintForm(); });
 $("#opsel").innerHTML = OPS.map((o) => `<button data-o="${esc(o)}" aria-pressed="false" style="--opc:${OPC[o] || "var(--acc)"}">${opDot(o)}${esc(o)}</button>`).join("");
-function resetForm() {
+let editandoRechazado = false, fotoExistente = null;
+function resetForm(editar = false) {
+  const pending = leerPendiente();
+  editandoRechazado = editar && pending?.estado === "rechazado";
+  if (pending && !editandoRechazado) return showDone(pending.estado);
   $("#formWrap").hidden = false; $("#doneWrap").hidden = true; $("#err").textContent = ""; $("#qmsg").textContent = "";
-  const mine = ls.get("sb_mine", null);
-  renderQuick(mine);
+  const mine = editandoRechazado ? pending.reporte : ls.get("sb_mine", null);
+  renderQuick(editandoRechazado ? null : mine);
   form.desde = !mine || mine.luz ? null : mine.recorte ? "recorte" : mine.sin_luz_desde && CORTE && Math.abs(new Date(mine.sin_luz_desde) - CORTE) < 60000 ? "corte" : null;
+  fotoExistente = mine?.foto || null;
   if (mine) {
-    $("#prev").textContent = "Tu último reporte fue " + ago(mine.created_at) + ". Cargamos tus respuestas; cambiá lo que sea distinto.";
+    $("#prev").textContent = editandoRechazado ? "Revisá tu reporte y volvé a enviarlo." : "Tu último reporte fue " + ago(mine.created_at) + ". Cargamos tus respuestas; cambiá lo que sea distinto.";
     Object.assign(form, { lat: mine.lat, lng: mine.lng, luz: mine.luz, agua: mine.agua, nivel: lvl(mine), operadora: OPS.includes(mine.operadora) ? mine.operadora : null, arbol: mine.arbol == null ? null : mine.arbol, aLat: mine.arbol_lat || null, aLng: mine.arbol_lng || null });
     form.barrio = barrioAt(mine.lat, mine.lng);
+    if (editandoRechazado) $("#nota").value = mine.nota || "";
   } else $("#prev").textContent = "";
   paintForm();
 }
@@ -814,15 +859,17 @@ $("#nota").addEventListener("input", paintForm);
 let picking = false;
 const PICK_ARBOL_LOC = { sheet: "#sheetReport", done: (c) => { form.aLat = c.lat; form.aLng = c.lng; paintForm(); } };
 const PICK_REPORT = { sheet: "#sheetReport", done: (c) => { form.lat = c.lat; form.lng = c.lng; form.barrio = barrioAt(c.lat, c.lng); paintForm(); } };
-let pickTarget = PICK_REPORT;
+let pickTarget = PICK_REPORT, pickOpener = null, pickControl = null;
 function startPick(lat, lng, msg, target) {
   picking = true; pickTarget = target || PICK_REPORT;
+  pickOpener = sheetOpener; pickControl = document.activeElement;
   closeSheets();
   if (lat != null) map.setView([lat, lng], 16); else if (map.getZoom() < 14) map.setZoom(14);
   $("#pin").classList.add("show"); $("#pinbar").classList.add("show");
   $(".dock").style.display = "none";
   $("#pinTxt").textContent = msg || "Mové el mapa hasta que el pin quede sobre tu casa.";
   updatePinTxt();
+  $("#pinOk").focus({ preventScroll: true });
 }
 function updatePinTxt() {
   if (!picking) return;
@@ -837,7 +884,10 @@ function endPick() {
   picking = false;
   $("#pin").classList.remove("show"); $("#pinbar").classList.remove("show");
   $(".dock").style.display = "";
-  openSheet(pickTarget.sheet);
+  openSheet(pickTarget.sheet, pickOpener);
+  if (pickControl?.closest(pickTarget.sheet) && !pickControl.disabled && pickControl.getClientRects().length)
+    pickControl.focus({ preventScroll: true });
+  pickOpener = pickControl = null;
 }
 map.on("move", updatePinTxt);
 $("#pinOk").addEventListener("click", () => {
@@ -895,62 +945,89 @@ $("#sendBtn").addEventListener("click", async () => {
     sin_luz_desde: !form.luz && form.desde === "corte" && CORTE ? CORTE.toISOString() : null,
     ...(ARBOL_ON ? { arbol: form.arbol } : {}),
     ...(UBIC_ON ? (form.arbol > 0 && form.aLat != null ? { arbol_lat: Math.round(form.aLat * 1e4) / 1e4, arbol_lng: Math.round(form.aLng * 1e4) / 1e4 } : { arbol_lat: null, arbol_lng: null }) : {}),
-    ...(FOTO_ON && form.arbol > 0 ? { foto: fotoPath || (ls.get("sb_mine", null) || {}).foto || null } : {}),
+    ...(FOTO_ON && form.arbol > 0 ? { foto: fotoPath || fotoExistente } : {}),
     recorte: !form.luz && form.desde === "recorte",
     nota: $("#nota").value.trim().slice(0, 140) || null
   };
   try {
-    const st = await submit(row);
+    const st = await submit(row, { editar: editandoRechazado });
     $("#nota").value = ""; clearFoto(); showDone(st);
-    if (fotoFail) $("#doneWrap p").textContent += " (La foto no se pudo subir, pero el reporte sí.)";
+    if (fotoFail) $("#doneWrap p").textContent += " La foto nueva no se pudo subir.";
   } catch (e) {
     err.textContent = e.message || "No se pudo enviar.";
   } finally { b.disabled = false; b.textContent = "Enviar reporte"; }
 });
-// Envío con cola: respeta 1 reporte por minuto y guarda si no hay señal. Devuelve "sent" | "wait" | "offline".
+// Conservamos un solo reporte pendiente por navegador. Los reportes en cola
+// no se cuentan en el mapa hasta que el servidor confirma el envío.
 const GAP = 62000;
-function applyLocal(row) {
-  const local = { ...row, created_at: new Date().toISOString() };
-  trackChange(reports.get(deviceId), local);
-  ls.set("sb_mine", local); upsert(local); render();
-}
-async function submit(row) {
-  const since = Date.now() - ls.get("sb_last", 0);
-  if (since < GAP) { ls.set("sb_pending", row); applyLocal(row); schedule(GAP - since); return "wait"; }
-  try {
-    const saved = await store.insert(row);
-    ls.set("sb_last", Date.now()); ls.set("sb_pending", null);
-    trackChange(reports.get(deviceId), saved);
-    ls.set("sb_mine", saved); upsert(saved); render(); loadStats();
-    return "sent";
-  } catch (e) {
-    if (e.offline) { ls.set("sb_pending", row); applyLocal(row); schedule(30000); return "offline"; }
-    if (e.cooldown) { ls.set("sb_last", Date.now()); ls.set("sb_pending", row); applyLocal(row); schedule(GAP); return "wait"; }
-    throw e;
-  }
-}
-let tmr = null;
-function schedule(ms) { clearTimeout(tmr); tmr = setTimeout(retryPending, ms + 500); }
-let retrying = false;
-async function retryPending() {
+let tmr = null, enviando = false, rechazoEnMemoria = null;
+function leerPendiente() {
   const p = ls.get("sb_pending", null);
-  if (!p || retrying) return;
-  retrying = true;
+  if (!p) return null;
+  // Compatibilidad con la cola sin estado de la versión anterior.
+  const pendiente = p.reporte ? p : { reporte: p, estado: "offline" };
+  return rechazoEnMemoria === JSON.stringify(p) ? { ...pendiente, estado: "rechazado" } : pendiente;
+}
+function guardarPendiente(reporte, estado, espera) {
+  if (!ls.set("sb_pending", { reporte, estado }))
+    throw new Error("No se envió ni se pudo guardar en este teléfono. Dejá esta pantalla abierta y volvé a intentar cuando tengas conexión.");
+  rechazoEnMemoria = null;
+  clearTimeout(tmr); tmr = setTimeout(retryPending, espera + 500);
+  updateDock();
+  return estado;
+}
+async function submit(row, { reintento = false, editar = false } = {}) {
+  if (enviando) throw new Error("Ya se está enviando un reporte. Esperá un momento.");
+  const pending = leerPendiente();
+  if (pending && !reintento && !(editar && pending.estado === "rechazado"))
+    throw new Error("Ya tenés un reporte pendiente. Tocá «Pendiente» en el mapa para verlo.");
+  const since = Date.now() - ls.get("sb_last", 0);
+  if (since < GAP) return guardarPendiente(row, "wait", GAP - since);
+  enviando = true;
   try {
-    const st = await submit(p);
+    let saved;
+    try { saved = await store.insert(row); }
+    catch (e) {
+      if (e.offline) return guardarPendiente(row, "offline", 30000);
+      if (e.cooldown) { ls.set("sb_last", Date.now()); return guardarPendiente(row, "wait", GAP); }
+      throw e;
+    }
+    ls.set("sb_last", Date.now());
+    try { localStorage.removeItem("sb_pending"); } catch {}
+    rechazoEnMemoria = null;
+    trackChange(reports.get(deviceId), saved);
+    ls.set("sb_mine", saved); upsert(saved); render(); loadStats(); updateDock();
+    return "sent";
+  } finally { enviando = false; }
+}
+async function retryPending() {
+  const p = leerPendiente();
+  if (!p || p.estado === "rechazado" || enviando) return;
+  try {
+    const st = await submit(p.reporte, { reintento: true });
+    if ($("#sheetReport").classList.contains("show") && !$("#doneWrap").hidden) showDone(st);
     if (st === "sent") { $("#liveTxt").textContent = "Tu actualización ya se envió."; $("#qmsg").textContent = "Enviado."; setTimeout(renderLive, 4000); }
-  } catch (e) { ls.set("sb_pending", null); } // rechazado por el servidor: no insistir
-  finally { retrying = false; }
+  } catch (e) {
+    const guardado = ls.get("sb_pending", null);
+    if (!ls.set("sb_pending", { reporte: p.reporte, estado: "rechazado" }))
+      rechazoEnMemoria = JSON.stringify(guardado);
+    updateDock();
+    if ($("#sheetReport").classList.contains("show") && !$("#doneWrap").hidden) showDone("rechazado");
+  }
 }
 addEventListener("online", retryPending);
 setInterval(retryPending, 30000);
 function showDone(st) {
   $("#formWrap").hidden = true; $("#quick").hidden = true; $("#doneWrap").hidden = false;
-  $("#doneWrap h3").textContent = st === "offline" ? "Guardado en tu teléfono" : "¡Gracias! Reporte " + (st === "wait" ? "recibido" : "enviado");
-  $("#doneWrap p").textContent = st === "offline"
-    ? "No hay conexión ahora. Lo enviamos solo apenas vuelva la señal; dejá esta página abierta si podés."
-    : st === "wait" ? "Se envía en menos de un minuto (hay un límite de 1 reporte por minuto)."
-    : "Cuando cambie algo, tocá «Actualizar mi estado» y avisá con un toque que volvió la luz, el agua o la señal.";
+  $("#doneWrap h3").textContent = st === "rechazado" ? "El reporte no se envió"
+    : st === "offline" ? "Guardado en tu teléfono" : st === "wait" ? "Reporte pendiente" : "¡Gracias! Reporte enviado";
+  $("#doneWrap p").textContent = st === "rechazado" ? "No pudimos enviarlo. Sigue guardado en este navegador. Revisalo y volvé a intentar."
+    : st === "offline" ? "Todavía no se publicó. Lo volvemos a intentar cuando haya conexión y la página esté abierta."
+    : st === "wait" ? "Todavía no se publicó. Se reintenta cuando pase el límite de un reporte por minuto."
+    : "Cuando cambie algo, tocá «Actualizar» y avisá con un toque que volvió la luz, el agua o la señal.";
+  $("#doneWrap svg").hidden = st !== "sent";
+  $("#editRejected").hidden = st !== "rechazado";
+  $("#waBtn").hidden = st !== "sent";
   updateDock();
 }
 
@@ -1051,7 +1128,7 @@ $("#qg").addEventListener("click", async (e) => {
 let nudgeShownFor = "", reingresoPendiente = true;
 function nudgeCheck() {
   const mine = ls.get("sb_mine", null);
-  if (!mine || picking || $(".sheet.show")) return;
+  if (!mine || leerPendiente() || picking || $(".sheet.show")) return;
   // cada vez que alguien que ya reportó vuelve a entrar, se le pregunta (salvo que haya reportado hace menos de 10 min)
   const reingreso = reingresoPendiente; reingresoPendiente = false;
   const minDesde = (Date.now() - new Date(mine.created_at).getTime()) / 60000;
@@ -1094,7 +1171,7 @@ $("#nudge").addEventListener("click", async (e) => {
 });
 function updateDock() {
   const mine = ls.get("sb_mine", null);
-  $("#openReport").lastChild.textContent = mine ? "Actualizar" : "Reportar";
+  $("#openReport").lastChild.textContent = leerPendiente() ? "Pendiente" : mine ? "Actualizar" : "Reportar";
 }
 
 /* ---------- puntos de ayuda ---------- */
@@ -1470,7 +1547,7 @@ if (DEMO) {
     $("#nudgeNo").textContent = mine.luz ? "Se me cortó" : "No, sigo igual"; $("#nudgeNo").dataset.k = mine.luz ? "luz0" : "same";
     $("#nudgeMsg").textContent = ""; $("#nudge").classList.add("show");
   });
-  $("#demoClear").addEventListener("click", () => { CAMBIOS = []; ls.set(Demo.key, []); ls.set(Demo.pk, []); ls.set(Demo.vk, []); ls.set("sb_mine", null); reports.clear(); PUNTOS.clear(); VOTOS.clear(); render(); renderAyuda(); loadStats(); updateDock(); });
+  $("#demoClear").addEventListener("click", () => { CAMBIOS = []; ls.set(Demo.key, []); ls.set(Demo.pk, []); ls.set(Demo.vk, []); ls.set("sb_mine", null); ls.set("sb_pending", null); reports.clear(); PUNTOS.clear(); VOTOS.clear(); render(); renderAyuda(); loadStats(); updateDock(); });
 }
 
 /* ---------- arranque ---------- */

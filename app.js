@@ -104,12 +104,18 @@ function computeCambios(rows) {
   return out;
 }
 function trackChange(prev, next) { const d = diffCambios(prev, next); if (d.length) CAMBIOS.push(...d); }
-let cambiosAt = 0, cambiosBusy = false;
+let cambiosAt = 0, cambiosPending = null;
 async function loadCambios(force) {
-  if (cambiosBusy || (!force && Date.now() - cambiosAt < 5 * 60000)) return;
-  cambiosBusy = true;
-  try { CAMBIOS = (await store.loadCambios()) || []; cambiosAt = Date.now(); renderList(); } catch (e) { console.error(e); }
-  finally { cambiosBusy = false; }
+  if (cambiosPending) return cambiosPending;
+  if (!force && Date.now() - cambiosAt < 5 * 60000) return true;
+  cambiosPending = store.loadCambios().then(data => {
+    CAMBIOS = data || [];
+    cambiosAt = Date.now();
+    renderList();
+    return true;
+  }).catch(e => { console.error(e); return false; })
+    .finally(() => { cambiosPending = null; });
+  return cambiosPending;
 }
 
 const Demo = {
@@ -352,67 +358,40 @@ const layer = L.geoJSON(window.BARRIOS, {
 const ptsLayer = L.layerGroup();
 if (view.pts) ptsLayer.addTo(map);
 
-// Cada dispositivo cuenta una sola vez por hora si informó algún problema.
-const historyCache = new Map();
-async function complaintCounts(id, start) {
-  const hour = 3600000;
-  const buckets = Array.from({ length: 24 }, () => new Set());
-  function add(r) {
-    const i = Math.floor((Date.parse(r.created_at) - start) / hour);
-    if (buckets[i] && (!r.luz || !r.agua || lvl(r) < 2)) buckets[i].add(r.device_id);
+// Misma escala para cortes y reposiciones, tanto en Resumen como en el mapa.
+function hourlyProgress(changes, now = Date.now()) {
+  const H = 12, hour = 3600000;
+  const start = Math.floor(now / hour) * hour - (H - 1) * hour;
+  const cols = Array.from({ length: H }, (_, i) => ({
+    h: new Date(start + i * hour).getHours(), up: 0, dn: 0
+  }));
+  const totals = { luz: { up: 0, dn: 0 }, agua: { up: 0, dn: 0 }, senal: { up: 0, dn: 0 } };
+  for (const c of changes) {
+    if (!Object.hasOwn(totals, c.servicio)) continue;
+    const service = totals[c.servicio];
+    const col = cols[Math.floor((Date.parse(c.created_at) - start) / hour)];
+    if (!col) continue;
+    if (c.cambio === "volvio" || c.cambio === "mejoro") { col.up++; service.up++; }
+    if (c.cambio === "se_corto" || c.cambio === "empeoro") { col.dn++; service.dn++; }
   }
-  if (DEMO) {
-    for (const r of Demo.all()) if (r.barrio_id === id) add(r);
-  } else {
-    const since = new Date(start).toISOString(), until = new Date().toISOString();
-    for (let offset = 0; ; offset += 1000) {
-      const { data, error } = await sb.from("reportes")
-        .select("created_at,device_id,luz,agua,senal,senal_nivel")
-        .eq("barrio_id", id).gte("created_at", since).lte("created_at", until)
-        .order("created_at").order("id").range(offset, offset + 999);
-      if (error) throw error;
-      data.forEach(add);
-      if (data.length < 1000) break;
-    }
-  }
-  return buckets.map((devices) => devices.size);
+  const mx = Math.max(1, ...cols.map((c) => Math.max(c.up, c.dn)));
+  const bars = cols.map((c, i) => `<div class="pc" title="${c.h} h: ${c.up} mejoras · ${c.dn} deterioros"><div class="pu"><i style="height:${(c.up / mx) * 100}%"></i></div><div class="pd"><i style="height:${(c.dn / mx) * 100}%"></i></div><span>${i % 3 === 2 || i === H - 1 ? c.h + "h" : ""}</span></div>`).join("");
+  return { bars, totals };
 }
 
-function complaintChart(counts, start) {
-  const peak = Math.max(...counts);
-  if (!peak) return "Sin reportes de problemas en las últimas 24 h.";
-  const label = i => new Date(start + i * 3600000).getHours() + " h";
-  const bars = counts.map((n, i) => {
-    const h = n ? Math.max(2, Math.round(32 * n / peak)) : 0;
-    return `<rect x="${i * 10}" y="${33 - h}" width="8" height="${h}" rx="1" fill="${COL.bad}" opacity="${i === 23 ? 0.5 : 1}"><title>${label(i)} · ${n}</title></rect>`;
-  }).join("");
-  return `<b>Problemas por hora · 24 h</b> · Máx. ${peak}
-    <svg class="evos" viewBox="0 0 240 50" role="img" aria-label="${counts.map((n,i) => label(i) + ": " + n).join(", ")}">
-      ${bars}<path d="M0 34H240" stroke="#ccd2d9"/>
-      <g fill="currentColor" font-size="11"><text y="47">${label(0)}</text>
-      <text x="120" y="47" text-anchor="middle">${label(12)}</text>
-      <text x="240" y="47" text-anchor="end">Ahora · ${counts[23]}</text></g>
-    </svg>Dispositivos con problemas de luz, agua o señal. Hora actual en curso.`;
-}
-
-async function showHistory(popup, id) {
-  const start = new Date();
-  start.setMinutes(0, 0, 0);
-  start.setTime(start.getTime() - 23 * 3600000);
-  const el = popup.getContent().querySelector(".history");
-  try {
-    let entry = historyCache.get(id);
-    if (DEMO || !entry || entry.start !== +start || Date.now() - entry.at > 60000) {
-      entry = { start: +start, at: Date.now(), counts: complaintCounts(id, +start) };
-      historyCache.set(id, entry);
-    }
-    el.innerHTML = complaintChart(await entry.counts, +start);
-  } catch (e) {
-    historyCache.delete(id);
-    el.textContent = "Historial no disponible.";
-    console.error(e);
-  }
-  if (popup.isOpen()) popup.update();
+function changeChart(id, changes) {
+  const { bars, totals } = hourlyProgress(changes.filter(c => c.barrio_id === id));
+  if (!Object.values(totals).some(t => t.up || t.dn)) return "Sin cambios de luz, agua o señal reportados en las últimas 12 h.";
+  const row = (name, t, up, dn) => `<div><span class="pl">${name}</span>
+    <span class="up">▲ ${t.up} ${up}</span><span class="dn">▼ ${t.dn} ${dn}</span></div>`;
+  return `<b>Progreso del barrio · 12 h</b>
+    <div class="pg" style="font-size:12px">
+      ${row("Luz", totals.luz, "volvió", "se cortó")}
+      ${row("Agua", totals.agua, "volvió", "se cortó")}
+      ${row("Señal", totals.senal, "mejoró", "empeoró")}
+    </div>
+    <div class="pch" style="height:72px" aria-label="Cambios por hora de luz, agua y señal">${bars}</div>
+    Cambios por hora · Suma de los tres servicios`;
 }
 
 function popupHtml(f) {
@@ -438,14 +417,19 @@ function popupHtml(f) {
 }
 let popupFeat = null;
 function openPopup(f, latlng) {
-  loadCambios();
   const content = document.createElement("div");
   content.innerHTML = popupHtml(f);
   const popup = L.popup({ maxWidth: 280, maxHeight: Math.max(220, Math.round(innerHeight * 0.55)), autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
     .setLatLng(latlng || layer.getLayers().find((l) => l.feature === f).getBounds().getCenter())
     .setContent(content).openOn(map);
   popupFeat = f;
-  showHistory(popup, f.properties.id);
+  loadCambios().then(loaded => {
+    if (!popup.isOpen()) return;
+    content.innerHTML = popupHtml(f);
+    content.querySelector(".history").innerHTML = loaded
+      ? changeChart(f.properties.id, CAMBIOS) : "Historial no disponible.";
+    popup.update();
+  });
 }
 map.on("popupopen", () => $("#legend").classList.add("hide"));
 map.on("popupclose", () => { popupFeat = null; $("#legend").classList.remove("hide"); });
@@ -686,15 +670,7 @@ function renderProgreso() {
   const rec = CAMBIOS.filter((c) => new Date(c.created_at).getTime() >= cut);
   const n = (sv, cb) => rec.filter((c) => c.servicio === sv && c.cambio === cb).length;
   if (!rec.length) { el.innerHTML = `<b>Progreso · ${perTxt()}</b><p class="pe">Todavía no hay cambios de estado. Aparecen cuando un vecino actualiza su reporte (por ejemplo, «volvió la luz»).</p>`; return; }
-  const H = 12, h0 = new Date(); h0.setMinutes(0, 0, 0);
-  const cols = [];
-  for (let i = H - 1; i >= 0; i--) {
-    const a = h0.getTime() - i * 3600e3, b = a + 3600e3;
-    const inH = CAMBIOS.filter((c) => { const t = new Date(c.created_at).getTime(); return c.servicio === "luz" && t >= a && t < b; });
-    cols.push({ h: new Date(a).getHours(), up: inH.filter((c) => c.cambio === "volvio").length, dn: inH.filter((c) => c.cambio === "se_corto").length });
-  }
-  const mx = Math.max(1, ...cols.map((c) => Math.max(c.up, c.dn)));
-  const bars = cols.map((c, i) => `<div class="pc" title="${c.h} h: ${c.up} volvió · ${c.dn} se cortó"><div class="pu"><i style="height:${(c.up / mx) * 100}%"></i></div><div class="pd"><i style="height:${(c.dn / mx) * 100}%"></i></div><span>${i % 3 === 2 || i === H - 1 ? c.h + "h" : ""}</span></div>`).join("");
+  const { bars } = hourlyProgress(CAMBIOS.filter(c => c.servicio === "luz"));
   const net = {};
   for (const c of rec) if (c.servicio === "luz" && BY_ID[c.barrio_id]) net[c.barrio_id] = (net[c.barrio_id] || 0) + (c.cambio === "volvio" ? 1 : -1);
   const top = Object.entries(net).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);

@@ -352,6 +352,69 @@ const layer = L.geoJSON(window.BARRIOS, {
 const ptsLayer = L.layerGroup();
 if (view.pts) ptsLayer.addTo(map);
 
+// Cada dispositivo cuenta una sola vez por hora si informó algún problema.
+const historyCache = new Map();
+async function complaintCounts(id, start) {
+  const hour = 3600000;
+  const buckets = Array.from({ length: 24 }, () => new Set());
+  function add(r) {
+    const i = Math.floor((Date.parse(r.created_at) - start) / hour);
+    if (buckets[i] && (!r.luz || !r.agua || lvl(r) < 2)) buckets[i].add(r.device_id);
+  }
+  if (DEMO) {
+    for (const r of Demo.all()) if (r.barrio_id === id) add(r);
+  } else {
+    const since = new Date(start).toISOString(), until = new Date().toISOString();
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await sb.from("reportes")
+        .select("created_at,device_id,luz,agua,senal,senal_nivel")
+        .eq("barrio_id", id).gte("created_at", since).lte("created_at", until)
+        .order("created_at").order("id").range(offset, offset + 999);
+      if (error) throw error;
+      data.forEach(add);
+      if (data.length < 1000) break;
+    }
+  }
+  return buckets.map((devices) => devices.size);
+}
+
+function complaintChart(counts, start) {
+  const peak = Math.max(...counts);
+  if (!peak) return "Sin reportes de problemas en las últimas 24 h.";
+  const label = i => new Date(start + i * 3600000).getHours() + " h";
+  const bars = counts.map((n, i) => {
+    const h = n ? Math.max(2, Math.round(32 * n / peak)) : 0;
+    return `<rect x="${i * 10}" y="${33 - h}" width="8" height="${h}" rx="1" fill="${COL.bad}" opacity="${i === 23 ? 0.5 : 1}"><title>${label(i)} · ${n}</title></rect>`;
+  }).join("");
+  return `<b>Problemas por hora · 24 h</b> · Máx. ${peak}
+    <svg class="evos" viewBox="0 0 240 50" role="img" aria-label="${counts.map((n,i) => label(i) + ": " + n).join(", ")}">
+      ${bars}<path d="M0 34H240" stroke="#ccd2d9"/>
+      <g fill="currentColor" font-size="11"><text y="47">${label(0)}</text>
+      <text x="120" y="47" text-anchor="middle">${label(12)}</text>
+      <text x="240" y="47" text-anchor="end">Ahora · ${counts[23]}</text></g>
+    </svg>Dispositivos con problemas de luz, agua o señal. Hora actual en curso.`;
+}
+
+async function showHistory(popup, id) {
+  const start = new Date();
+  start.setMinutes(0, 0, 0);
+  start.setTime(start.getTime() - 23 * 3600000);
+  const el = popup.getContent().querySelector(".history");
+  try {
+    let entry = historyCache.get(id);
+    if (DEMO || !entry || entry.start !== +start || Date.now() - entry.at > 60000) {
+      entry = { start: +start, at: Date.now(), counts: complaintCounts(id, +start) };
+      historyCache.set(id, entry);
+    }
+    el.innerHTML = complaintChart(await entry.counts, +start);
+  } catch (e) {
+    historyCache.delete(id);
+    el.textContent = "Historial no disponible.";
+    console.error(e);
+  }
+  if (popup.isOpen()) popup.update();
+}
+
 function popupHtml(f) {
   const a = AGG[f.properties.id];
   const rows = [];
@@ -369,16 +432,20 @@ function popupHtml(f) {
     (a.rec ? `<tr><td>Volvió y se cortó otra vez</td><td>${a.rec} vecino${a.rec > 1 ? "s" : ""}</td></tr>` : "");
   return `<div class="pp"><h3>${esc(f.properties.nombre)}</h3>
     <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : "Sin reportes en " + perTxt()}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}</div>
+    <div class="m history" aria-live="polite">Cargando historial…</div>
     ${a.n ? `<table>${rows.map(([t, x, n]) => `<tr><td>${t}</td><td>${pct(x / n)} (${x}/${n})</td></tr>`).join("")}${hrow}${opRows}</table>` : ""}
   </div>`;
 }
 let popupFeat = null;
 function openPopup(f, latlng) {
   loadCambios();
-  popupFeat = f;
-  L.popup({ maxWidth: 280, maxHeight: Math.max(220, Math.round(innerHeight * 0.55)), autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
+  const content = document.createElement("div");
+  content.innerHTML = popupHtml(f);
+  const popup = L.popup({ maxWidth: 280, maxHeight: Math.max(220, Math.round(innerHeight * 0.55)), autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
     .setLatLng(latlng || layer.getLayers().find((l) => l.feature === f).getBounds().getCenter())
-    .setContent(popupHtml(f)).openOn(map);
+    .setContent(content).openOn(map);
+  popupFeat = f;
+  showHistory(popup, f.properties.id);
 }
 map.on("popupopen", () => $("#legend").classList.add("hide"));
 map.on("popupclose", () => { popupFeat = null; $("#legend").classList.remove("hide"); });

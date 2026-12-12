@@ -6,10 +6,10 @@ Cambios del mapa, de lo más nuevo a lo más viejo.
 
 Este mapa también se hizo con ideas de la comunidad. Varias propuestas llegaron por GitHub antes o al mismo tiempo que las hacíamos, y terminaron formando parte del mapa. Gracias a:
 
-- [@curcov](https://github.com/curcov): la solución para que el recuadro del barrio no se cierre solo, incorporada tal cual (#1), y la idea de sumar el Gran Asunción, que llegó en la v2.0 (#2).
+- [@curcov](https://github.com/curcov): el análisis del límite de conexiones en vivo de Supabase y la propuesta de pedir solo los reportes nuevos en vez de recargar todo, con un mensaje de estado que no se lea como "no tenés internet". Es el "modo liviano" que sostuvo el mapa con miles de vecinos conectados. También la solución para que el recuadro del barrio no se cierre solo, incorporada tal cual (#1), y la idea de sumar el Gran Asunción, que llegó en la v2.0 (#2).
 - [@oscarnortiz](https://github.com/oscarnortiz): las ideas de marcar árboles caídos con su ubicación exacta y de prender y apagar capas del mapa, y de que los vecinos confirmen si un árbol "sigue ahí" o "ya lo levantaron". Las tres hoy están en el mapa (#4, #5, #6).
 - [@juanpa27](https://github.com/juanpa27): la idea de sumar ciudades vecinas, empezando por Lambaré, y de ver los datos por ciudad, que llegó con el Gran Asunción (#3).
-- [@gomezag](https://github.com/gomezag): la idea de ver los reportes hora por hora, que hoy está en el informe en vivo (#7).
+- [@gomezag](https://github.com/gomezag): la idea de ver los reportes hora por hora, que hoy está en el panel técnico y en el gráfico por hora de "Buenas noticias" (#7).
 - [@mkipp77-lab](https://github.com/mkipp77-lab): las ideas de recuperar un reporte que no se pudo enviar y de avisar con claridad en qué estado quedó cada envío (#8), y de destacar en el semáforo la información más reciente (#10). Las dos hoy están en el mapa.
 
 Y gracias a los miles de vecinos que reportaron y compartieron el link.
@@ -21,6 +21,7 @@ Y gracias a los miles de vecinos que reportaron y compartieron el link.
 - Envíos: si el servidor rechaza un reporte que estaba en espera, ya no se pierde. Aparece "Revisar y reintentar" con las respuestas y el comentario cargados. Los avisos distinguen enviado, pendiente y guardado sin conexión, y avisan si el teléfono no pudo guardarlo (idea de @mkipp77-lab, #8).
 - Antiabuso: cada celular puede marcar un mismo árbol una vez cada 6 h, y como mucho 10 árboles por minuto.
 - Base de datos: `sql/instalar.sql` incluye la tabla `arboles_votos`.
+- Cómo aportar: [CONTRIBUTING.md](CONTRIBUTING.md). El código se revisa cada 12 o 24 horas, y por ahora la prioridad son las optimizaciones antes que las funciones nuevas.
 
 ## v2.0 · 12/12/2026
 Primeras 24 horas después del lanzamiento. El repositorio pasa a mostrar el estado actual: la base completa está en `sql/instalar.sql` y las consultas en `sql/consultas/`. Los parches anteriores quedan en el historial.

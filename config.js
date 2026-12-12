@@ -49,8 +49,13 @@ window.CONFIG = {
   // Link oficial del sitio (el que se comparte) y repositorio público del código
   SITIO_URL: "https://mapaemergencia.org",
   REPO_URL: "https://github.com/guidoboselli/mapaemergencia",
+  // Novedades: en Info se muestran las 2 primeras. La lista completa está en CHANGELOG.md
+  NOVEDADES: [
+    { fecha: "12/12", texto: "Sumamos el área metropolitana: más de 4 de cada 10 reportes llegaban de fuera de Asunción. Ya se ven los barrios de Lambaré, Fernando de la Mora, Villa Elisa, Luque, San Lorenzo, Ñemby, Mariano Roque Alonso, San Antonio y Capiatá." },
+    { fecha: "12/12", texto: "Árboles caídos: ahora se cuentan los confirmados por 2 o más vecinos. El mapa carga más liviano." }
+  ],
 
-  TEXTO_COMPARTIR: "Reportá si tenés luz, agua y señal en tu barrio. Mapa colaborativo de Asunción (iniciativa ciudadana):",
+  TEXTO_COMPARTIR: "Reportá si tenés luz, agua y señal en tu barrio. Mapa colaborativo del Gran Asunción (iniciativa ciudadana):",
 
   // WhatsApp de la Municipalidad para árboles caídos (botón en Info: marca el lugar y abre WhatsApp con la ubicación)
   ARBOLES_WA: "595985853144",

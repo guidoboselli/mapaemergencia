@@ -58,6 +58,8 @@ for (const f of FEATS) {
   f._polys = polys; f._bb = [w, s, e, n];
   BY_ID[f.properties.id] = f;
 }
+// "San Vicente · Lambaré" (Asunción sin sufijo)
+const nomB = (f) => f ? f.properties.nombre + (f.properties.ciudad && f.properties.ciudad !== "Asunción" ? " · " + f.properties.ciudad : "") : "";
 function inRing(x, y, r) {
   let inside = false;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
@@ -66,8 +68,15 @@ function inRing(x, y, r) {
   }
   return inside;
 }
+// índice por zonas de ~1 km: cada punto solo se prueba contra los barrios cercanos
+const GRID = {}, GK = (x, y) => Math.floor(x * 100) + "," + Math.floor(y * 100);
+for (const f of FEATS) {
+  const [w, s, e, n] = f._bb;
+  for (let x = Math.floor(w * 100); x <= Math.floor(e * 100); x++)
+    for (let y = Math.floor(s * 100); y <= Math.floor(n * 100); y++) (GRID[x + "," + y] || (GRID[x + "," + y] = [])).push(f);
+}
 function barrioAt(lat, lng) {
-  for (const f of FEATS) {
+  for (const f of GRID[GK(lng, lat)] || []) {
     const [w, s, e, n] = f._bb;
     if (lng < w || lng > e || lat < s || lat > n) continue;
     for (const p of f._polys) {
@@ -80,6 +89,8 @@ function barrioAt(lat, lng) {
 /* ---------- almacenamiento: Supabase o modo prueba ---------- */
 const reports = new Map(); // device_id -> último reporte
 function upsert(r) {
+  // reportes guardados sin barrio (de fuera de Asunción, antes de sumar el Gran Asunción): se ubican acá
+  if (!r.barrio_id && r.lat != null) { const f = barrioAt(r.lat, r.lng); if (f) r.barrio_id = f.properties.id; }
   const cur = reports.get(r.device_id);
   if (!cur || new Date(r.created_at) >= new Date(cur.created_at)) reports.set(r.device_id, r);
 }
@@ -162,6 +173,9 @@ const Supa = {
     let error, status;
     try { ({ error, status } = await sb.from("reportes").insert(r)); }
     catch (x) { throw Object.assign(new Error("Sin conexión"), { offline: true }); }
+    if (error && error.code === "23514" && r.barrio_id && !/^00/.test(r.barrio_id)) {   // base sin el parche 11: se guarda sin barrio
+      try { ({ error, status } = await sb.from("reportes").insert({ ...r, barrio_id: null })); } catch (x) { throw Object.assign(new Error("Sin conexión"), { offline: true }); }
+    }
     if (!error) return { ...r, created_at: new Date().toISOString() };
     const msg = error.message || "";
     if (/minut/i.test(msg)) throw Object.assign(new Error("Ya reportaste hace poco."), { cooldown: true });
@@ -192,7 +206,8 @@ const Supa = {
     return { puntos: a.data, votos: b.data };
   },
   async insertPunto(p) {
-    const { data, error } = await sb.from("puntos").insert(p).select().single();
+    let { data, error } = await sb.from("puntos").insert(p).select().single();
+    if (error && error.code === "23514" && p.barrio_id && !/^00/.test(p.barrio_id)) ({ data, error } = await sb.from("puntos").insert({ ...p, barrio_id: null }).select().single());
     if (error) throw new Error(/minut/i.test(error.message) ? "Ya cargaste un punto hace poco. Esperá unos minutos." : "No se pudo publicar. Revisá tu conexión e intentá de nuevo.");
     return data;
   },
@@ -326,7 +341,7 @@ function value(a) {
 const colorFor = (v) => (v == null ? COL.nd : v >= 0.6 ? COL.bad : v >= 0.3 ? COL.mid : COL.ok);
 
 /* ---------- mapa ---------- */
-const map = L.map("map", { zoomControl: false, preferCanvas: true, attributionControl: true }).setView([-25.29, -57.58], 12);
+const map = L.map("map", { zoomControl: false, preferCanvas: true, attributionControl: true }).setView([-25.31, -57.56], 12);
 const dark = matchMedia("(prefers-color-scheme: dark)").matches;
 // Fondo de calles: OpenStreetMap (libre, sin clave). Si falla, pasa solo a OSM Humanitario.
 const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Barrios: INE 2022';
@@ -409,7 +424,7 @@ function popupHtml(f) {
   const crow = arow + (v1 || v0 ? `<tr><td>Cambios de luz (${perShort()})</td><td><span style="color:#1f9d55">▲ ${v1} volvió</span> · <span style="color:#d7263d">▼ ${v0} se cortó</span></td></tr>` : "");
   const hrow = crow + (a.hmed != null ? `<tr><td>Sin luz desde el corte</td><td>${a.hrs.length} vecinos</td></tr>` : "") +
     (a.rec ? `<tr><td>Volvió y se cortó otra vez</td><td>${a.rec} vecino${a.rec > 1 ? "s" : ""}</td></tr>` : "");
-  return `<div class="pp"><h3>${esc(f.properties.nombre)}</h3>
+  return `<div class="pp"><h3>${esc(nomB(f))}</h3>
     <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : "Sin reportes en " + perTxt()}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}</div>
     <div class="m history" aria-live="polite">Cargando historial…</div>
     ${a.n ? `<table>${rows.map(([t, x, n]) => `<tr><td>${t}</td><td>${pct(x / n)} (${x}/${n})</td></tr>`).join("")}${hrow}${opRows}</table>` : ""}
@@ -466,10 +481,11 @@ function renderLegend() {
 }
 
 /* ---------- lista de barrios ---------- */
-function renderList() {
+function renderList(forzar) {
+  if (!forzar && !$("#sheetList").classList.contains("show")) return;   // cerrada: se arma al abrirla
   const all = current();
   const ids = FEATS.map((f) => f.properties.id);
-  const nm = (id) => BY_ID[id].properties.nombre;
+  const nm = (id) => nomB(BY_ID[id]);
   const ABB = ARBOL_ON ? arbolPorBarrio() : {};
   const cmp = {
     crit: (x, y) => value(AGG[y]) - value(AGG[x]) || AGG[y].n - AGG[x].n,
@@ -489,11 +505,11 @@ function renderList() {
     <div class="stat"><b style="color:${COL.bad}">${red}</b><span>barrios en rojo</span></div>
     <div class="stat"><b>${sinLuz == null ? "–" : pct(sinLuz)}</b><span>vecinos sin luz</span></div>`;
   const q = $("#q").value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
-  const match = (id) => !q || BY_ID[id].properties.nombre.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").includes(q);
+  const match = (id) => !q || nomB(BY_ID[id]).toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").includes(q);
   const item = (id) => {
     const a = AGG[id], v = value(a), f = BY_ID[id];
     const b = (lbl, x) => `<div style="white-space:nowrap">${lbl} ${a.n ? pct(x / a.n) : "–"}<div class="bar"><i style="width:${a.n ? (x / a.n) * 100 : 0}%"></i></div></div>`;
-    return `<li><button data-id="${esc(id)}"><span class="sw" style="background:${colorFor(v)}"></span><span class="nm">${esc(f.properties.nombre)}</span><span class="n">${a.n} rep.${ABB[id] ? ` · <span class="na" style="color:${ABB[id].graves ? COL.bad : "inherit"}">${ABB[id].cuadras} árbol${ABB[id].cuadras > 1 ? "es" : ""} conf.</span>` : ""}</span>
+    return `<li><button data-id="${esc(id)}"><span class="sw" style="background:${colorFor(v)}"></span><span class="nm">${esc(nomB(f))}</span><span class="n">${a.n} rep.${ABB[id] ? ` · <span class="na" style="color:${ABB[id].graves ? COL.bad : "inherit"}">${ABB[id].cuadras} árbol${ABB[id].cuadras > 1 ? "es" : ""} conf.</span>` : ""}</span>
       ${a.n ? `<span class="bars">${b("Sin luz", a.luz0)}${b("Sin agua", a.agua0)}${b("Mala señal", a.sen0 + 0.5 * a.sen1)}</span>` : ""}</button></li>`;
   };
   $("#rk").innerHTML = withData.filter(match).map(item).join("") || `<li style="padding:14px 2px;color:var(--mut)">${q ? "Ningún barrio con datos coincide." : "Todavía no hay barrios con " + MIN + " o más reportes. ¡Reportá y compartí el link!"}</li>`;
@@ -573,7 +589,7 @@ function resumenTexto() {
   const all = current(), n = all.length;
   const now = new Date(), hh = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
   const sinLuz = n ? all.filter((r) => !r.luz).length / n : 0, sinAgua = n ? all.filter((r) => !r.agua).length / n : 0;
-  const crit = FEATS.map((f) => f.properties.id).filter((id) => AGG[id] && AGG[id].n >= MIN).sort((a, b) => AGG[b].crit - AGG[a].crit).slice(0, 3).map((id) => BY_ID[id].properties.nombre);
+  const crit = FEATS.map((f) => f.properties.id).filter((id) => AGG[id] && AGG[id].n >= MIN).sort((a, b) => AGG[b].crit - AGG[a].crit).slice(0, 3).map((id) => nomB(BY_ID[id]));
   const S = evoSeries().filter((x) => x.luz != null);
   let tend = "";
   if (S.length >= 4) { const d = Math.round((S[S.length - 1].luz - S[S.length - 4].luz) * 100); if (d) tend = ` · tendencia 3 h: ${d < 0 ? "▼" : "▲"} ${Math.abs(d)} puntos`; }
@@ -631,7 +647,7 @@ function renderArboles() {
     const det = [4, 3, 2, 1].filter((v) => c.lv[v]).map((v) => `${c.lv[v]} ${ARB[v].toLowerCase()}`).join(" · ");
     const fotos = c.fotos.slice(-3).map(fotoUrl).filter(Boolean).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto del árbol caído" loading="lazy"></a>`).join("");
     ARB_MK[c.k] = L.marker([c.lat, c.lng], { zIndexOffset: c.max * 100, icon: L.divIcon({ className: "", html: `<div class="arb-m" style="border-color:${ARB_COL[c.max]}">${TREE_SVG}${c.max === 4 ? `<i class="bolt">${BOLT_SVG}</i>` : ""}${c.n > 1 ? `<b>${c.n}</b>` : ""}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }) })
-      .bindPopup(`<div class="pp"><h3>Árbol caído · <span style="color:${ARB_COL[c.max]}">${esc(ARB[c.max].toLowerCase())}</span></h3><div class="m">${f ? esc(f.properties.nombre) : "Gran Asunción"} · último reporte ${ago(c.last)}</div>
+      .bindPopup(`<div class="pp"><h3>Árbol caído · <span style="color:${ARB_COL[c.max]}">${esc(ARB[c.max].toLowerCase())}</span></h3><div class="m">${f ? esc(nomB(f)) : "Gran Asunción"} · último reporte ${ago(c.last)}</div>
         <div>Reportado por ${c.n} vecino${c.n > 1 ? "s" : ""}: ${esc(det)}.</div>
         ${fotos ? `<div class="pfotos">${fotos}</div>` : ""}
         <div class="m" style="margin-top:6px">${c.exacto ? "Ubicación marcada por un vecino." : "Ubicación aproximada (cuadra)."}</div></div>`, { maxWidth: 280, autoPanPaddingTopLeft: [10, TOPPAD] }).addTo(arbLayer);
@@ -648,7 +664,7 @@ function renderArbRes() {
   const lev = CAMBIOS.filter((c) => c.servicio === "arbol" && Date.now() - new Date(c.created_at) < view.hours * 3600e3).length;
   el.hidden = false;
   const top = Object.values(arbolPorBarrio()).sort((a, b) => b.graves - a.graves || b.cuadras - a.cuadras).slice(0, 8);
-  const rank = top.length ? `<table class="arbt"><thead><tr><th>Barrio</th><th>Confirmados</th><th>Urgentes*</th></tr></thead><tbody>${top.map((o) => `<tr data-id="${esc(o.id)}"><td>${esc(BY_ID[o.id].properties.nombre)}</td><td>${o.cuadras}</td><td style="color:${o.graves ? COL.bad : "inherit"}">${o.graves}</td></tr>`).join("")}</tbody></table><small class="pcl">Confirmados: puntos de ~100 m donde 2 o más vecinos reportaron un árbol. *Cortan todo el paso o están sobre cables. Tocá un barrio para verlo en el mapa.</small>` : "";
+  const rank = top.length ? `<table class="arbt"><thead><tr><th>Barrio</th><th>Confirmados</th><th>Urgentes*</th></tr></thead><tbody>${top.map((o) => `<tr data-id="${esc(o.id)}"><td>${esc(nomB(BY_ID[o.id]))}</td><td>${o.cuadras}</td><td style="color:${o.graves ? COL.bad : "inherit"}">${o.graves}</td></tr>`).join("")}</tbody></table><small class="pcl">Confirmados: puntos de ~100 m donde 2 o más vecinos reportaron un árbol. *Cortan todo el paso o están sobre cables. Tocá un barrio para verlo en el mapa.</small>` : "";
   const fotos = todas.flatMap((c) => c.fotos.map((f) => ({ f, t: c.fotoT[f] || c.last, c }))).sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, 8)
     .map((x) => ({ ...x, u: fotoUrl(x.f) })).filter((x) => x.u);
   const gal = fotos.length ? `<div class="gal-h">Fotos recientes</div><div class="gal">${fotos.map((x) => `<button data-k="${esc(x.c.k)}" style="border-color:${ARB_COL[x.c.max]}" aria-label="Ver árbol en el mapa"><img src="${esc(x.u)}" alt="Árbol caído" loading="lazy"></button>`).join("")}</div>` : "";
@@ -680,7 +696,7 @@ function renderProgreso() {
     <div><span class="pl">Señal</span><span class="up">▲ ${fmt(n("senal", "mejoro"))} mejoró</span><span class="dn">▼ ${fmt(n("senal", "empeoro"))} empeoró</span></div></div>
     <div class="pch" aria-label="Cambios de luz por hora, últimas 12 horas">${bars}</div>
     <small class="pcl">Luz por hora (12 h): <i class="cd" style="background:#1f9d55"></i>volvió <i class="cd" style="background:#d7263d;margin-left:6px"></i>se cortó</small>
-    ${top.length ? `<div class="ptop">Barrios que más mejoran: ${top.map(([id, v]) => `<button data-id="${esc(id)}">${esc(BY_ID[id].properties.nombre)} <b>+${v}</b></button>`).join("")}</div>` : ""}`;
+    ${top.length ? `<div class="ptop">Barrios que más mejoran: ${top.map(([id, v]) => `<button data-id="${esc(id)}">${esc(nomB(BY_ID[id]))} <b>+${v}</b></button>`).join("")}</div>` : ""}`;
 }
 $("#prog").addEventListener("click", onPickBarrio);
 $("#sort").addEventListener("change", (e) => { view.sort = e.target.value; renderList(); });
@@ -775,7 +791,7 @@ function closeSheets(keepScrim) {
 $("#scrim").addEventListener("click", () => closeSheets());
 $$("[data-close]").forEach((b) => b.addEventListener("click", () => closeSheets()));
 addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
-$("#openList").addEventListener("click", () => { renderList(); openSheet("#sheetList"); loadEvo(); loadCambios(); });
+$("#openList").addEventListener("click", () => { renderList(true); openSheet("#sheetList"); loadEvo(); loadCambios(); });
 $("#openReport").addEventListener("click", () => { resetForm(); openSheet("#sheetReport"); });
 
 /* ---------- formulario de reporte ---------- */
@@ -810,13 +826,13 @@ function paintForm() {
     const otro = form.aLat != null;
     $$("#arbUbic [data-u]").forEach((b) => b.setAttribute("aria-pressed", (b.dataset.u === "otro") === otro));
     const f = otro ? barrioAt(form.aLat, form.aLng) : null;
-    $("#arbUbicTxt").textContent = otro ? "Árbol marcado" + (f ? " en " + f.properties.nombre : "") + ". Tocá «En otro lugar» para moverlo." : "Se ubica en tu cuadra.";
+    $("#arbUbicTxt").textContent = otro ? "Árbol marcado" + (f ? " en " + nomB(f) : "") + ". Tocá «En otro lugar» para moverlo." : "Se ubica en tu cuadra.";
   }
   $$("#desdeSel button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.d === form.desde));
   if (form.lat != null) {
     $("#locTxt").innerHTML = form.barrio
-      ? `Barrio <b>${esc(form.barrio.properties.nombre)}</b><small>Ubicación marcada. Podés cambiarla.</small>`
-      : `Fuera de Asunción (Gran Asunción)<small>Se muestra como punto, no suma a un barrio.</small>`;
+      ? `Barrio <b>${esc(nomB(form.barrio))}</b><small>Ubicación marcada. Podés cambiarla.</small>`
+      : `Fuera de las ciudades del mapa<small>Se muestra como punto, no suma a un barrio.</small>`;
     $("#locBox").style.outline = "2px solid " + COL.ok;
   } else {
     $("#locTxt").innerHTML = "¿Dónde estás?<small>Necesitamos tu ubicación aproximada (se redondea a ~100 m)</small>";
@@ -854,7 +870,7 @@ function startPick(lat, lng, msg, target) {
 function updatePinTxt() {
   if (!picking) return;
   const c = pinLatLng(), f = barrioAt(c.lat, c.lng);
-  $("#pinOk").textContent = f ? "Confirmar: " + f.properties.nombre : "Confirmar ubicación";
+  $("#pinOk").textContent = f ? "Confirmar: " + nomB(f) : "Confirmar ubicación";
 }
 function pinLatLng() {
   const r = $("#map").getBoundingClientRect();
@@ -1024,7 +1040,7 @@ function renderQuick(mine) {
   q.hidden = !mine; $("#orTxt").hidden = !mine;
   if (!mine) return;
   const f = mine.barrio_id && BY_ID[mine.barrio_id];
-  $("#quickTxt").textContent = "Último reporte " + ago(mine.created_at) + (f ? " · " + f.properties.nombre : "") + ". ¿Qué cambió?";
+  $("#quickTxt").textContent = "Último reporte " + ago(mine.created_at) + (f ? " · " + nomB(f) : "") + ". ¿Qué cambió?";
   const L = lvl(mine);
   const btns = [
     mine.luz ? ["luz0", "Se cortó la luz", "badb"] : ["luz1", "Volvió la luz", "good"],
@@ -1087,7 +1103,7 @@ function nudgeCheck() {
   const since = Math.max(new Date(mine.created_at).getTime(), Date.now() - 2 * 3600e3);
   const nb = f ? [...reports.values()].filter((r) => r.barrio_id === mine.barrio_id && r.device_id !== deviceId && new Date(r.created_at).getTime() > since) : [];
   const share = (fn) => (nb.length ? nb.filter(fn).length / nb.length : 0), cnt = (fn) => nb.filter(fn).length;
-  const zona = f ? "en " + f.properties.nombre : "cerca tuyo";
+  const zona = f ? "en " + nomB(f) : "cerca tuyo";
   let n = null;
   if (!mine.luz && cnt((r) => r.luz) >= 2 && share((r) => r.luz) >= 0.4)
     n = { id: "luz1", t: `Vecinos ${zona} avisan que volvió la luz. ¿A vos también?`, yes: ["luz1", "Sí, volvió"], no: ["same", "No, sigo igual"] };
@@ -1165,7 +1181,7 @@ function puntoPopup(p) {
   const st = pState(p), f = BY_ID[p.barrio_id];
   return `<div class="pp"><h3>${esc(p.nombre)}</h3>
     ${p.es_responsable ? '<div class="by">Publicado por el propio lugar</div>' : ""}
-    <div class="m">${f ? esc(f.properties.nombre) : "Gran Asunción"} · <span class="st ${st.k}">${esc(st.txt)}</span></div>
+    <div class="m">${f ? esc(nomB(f)) : "Gran Asunción"} · <span class="st ${st.k}">${esc(st.txt)}</span></div>
     <div class="tchips">${(p.tipos || []).map((k) => `<span class="tchip">${ico(k, 13, "#1e3a8a")}${esc((TK[k] || TK.otro).t)}</span>`).join("")}</div>
     ${p.detalle ? `<div style="margin-top:4px">${esc(p.detalle)}</div>` : ""}
     <div class="acts">${contactLink(p.contacto)}
@@ -1273,7 +1289,7 @@ const PICK_PUNTO = { sheet: "#sheetPunto", done: (c) => { pt.lat = c.lat; pt.lng
 function paintPtLoc() {
   if (pt.lat == null) { $("#ptLocTxt").textContent = "Marcá dónde está el lugar"; $("#ptLoc").style.outline = "none"; return; }
   const f = barrioAt(pt.lat, pt.lng);
-  $("#ptLocTxt").innerHTML = (f ? "Barrio <b>" + esc(f.properties.nombre) + "</b>" : "Gran Asunción") + "<small>Ubicación marcada. Podés cambiarla.</small>";
+  $("#ptLocTxt").innerHTML = (f ? "Barrio <b>" + esc(nomB(f)) + "</b>" : "Gran Asunción") + "<small>Ubicación marcada. Podés cambiarla.</small>";
   $("#ptLoc").style.outline = "2px solid " + COL.ok;
 }
 $("#openAddPunto").addEventListener("click", () => {
@@ -1314,12 +1330,14 @@ function renderInfo() {
   const tips = (C.CONSEJOS || []).length ? `<h3>Consejos durante el corte</h3><ul class="tips">${C.CONSEJOS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : "";
   const about = `<div class="about"><b>Iniciativa ciudadana independiente</b>, no oficial. Reportes anónimos de vecinos, sin verificar. Código y datos abiertos. <b>Emergencias: 911.</b> <a href="terminos.html" target="_blank" rel="noopener">Términos y privacidad</a>${REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""}.</div>`;
   const arbol = C.ARBOLES_WA ? `<button class="btn arbol" id="arbolBtn"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 20v-6M11 14c-4 0-6-2.5-6-5.2C5 6 7.6 3 11 3s6 3 6 5.8C17 11.5 15 14 11 14z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>¿Árbol caído? Avisá a la Municipalidad<small>Marcás el lugar y se abre WhatsApp con la ubicación</small></span></button>` : "";
-  $("#infoBody").innerHTML = about + arbol + groups + tips + `<p class="upd">Números verificados el 11/12/2026. Si algo cambió, avisá a quien administra este mapa.</p>`;
+  const nov = (C.NOVEDADES || []).slice(0, 2);
+  const novs = nov.length ? `<div class="nov"><b>Novedades</b><ul>${nov.map((n) => `<li><span>${esc(n.fecha)}</span>${esc(n.texto)}</li>`).join("")}</ul>${REPO ? `<a href="${esc(REPO.replace(/\/$/, ""))}/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Ver todas las actualizaciones</a>` : ""}</div>` : "";
+  $("#infoBody").innerHTML = about + novs + arbol + groups + tips + `<p class="upd">Números verificados el 11/12/2026. Si algo cambió, avisá a quien administra este mapa.</p>`;
 }
 renderInfo();
 const PICK_ARBOL = { sheet: "#sheetInfo", done: (c) => {
   const f = barrioAt(c.lat, c.lng);
-  const txt = `Hola, quiero reportar un árbol caído${f ? " en el barrio " + f.properties.nombre : ""}. Ubicación: https://maps.google.com/?q=${c.lat.toFixed(5)},${c.lng.toFixed(5)} (enviado desde mapaemergencia.org)`;
+  const txt = `Hola, quiero reportar un árbol caído${f ? " en el barrio " + nomB(f) : ""}. Ubicación: https://maps.google.com/?q=${c.lat.toFixed(5)},${c.lng.toFixed(5)} (enviado desde mapaemergencia.org)`;
   const url = "https://wa.me/" + String(C.ARBOLES_WA).replace(/\D/g, "") + "?text=" + encodeURIComponent(txt);
   const w = window.open(url, "_blank", "noopener"); if (!w) location.href = url;
 } };
@@ -1372,7 +1390,7 @@ function save(name, text, type) {
 const stamp = () => localIso(new Date().toISOString()).replace(/[: ]/g, "-").slice(0, 16);
 function reportRow(r) {
   const f = BY_ID[r.barrio_id];
-  return { fecha_hora: localIso(r.created_at), barrio_codigo: r.barrio_id || "", barrio: f ? f.properties.nombre : "Fuera de Asunción",
+  return { fecha_hora: localIso(r.created_at), barrio_codigo: r.barrio_id || "", ciudad: f ? f.properties.ciudad || "Asunción" : "", barrio: f ? f.properties.nombre : "Fuera de las ciudades del mapa",
     lat: r.lat, lng: r.lng, luz: yn(r.luz), arbol_caido: r.arbol == null ? "" : (ARB[r.arbol] || "").toLowerCase(), foto_arbol: r.foto ? fotoUrl(r.foto) : "", situacion_luz: r.luz ? "con luz" : r.recorte ? "volvió y se cortó otra vez" : r.sin_luz_desde ? "sin luz desde el corte general" : "sin luz",
     horas_sin_luz: r.sin_luz_desde && !r.luz ? Math.max(0, Math.round((new Date(r.created_at) - new Date(r.sin_luz_desde)) / 3.6e6)) : "", agua: yn(r.agua), senal: LVL[lvl(r)], operadora: r.operadora || "", reportante: pseudo(r.device_id) };
 }
@@ -1380,7 +1398,7 @@ function barrioRow(f) {
   const a = AGG[f.properties.id], v = value(a), p = f.properties;
   const o = {};
   for (const op of OPS) { const x = a.ops[op], k = op.toLowerCase(); o[k + "_buena"] = x ? x.l[2] : 0; o[k + "_va_y_viene"] = x ? x.l[1] : 0; o[k + "_sin_senal"] = x ? x.l[0] : 0; }
-  return { barrio_codigo: p.id, barrio: p.nombre, poblacion_2022: p.pob, viviendas_2022: p.viv, reportes: a.n,
+  return { barrio_codigo: p.id, ciudad: p.ciudad || "Asunción", barrio: p.nombre, poblacion_2022: p.pob ?? "", viviendas_2022: p.viv ?? "", reportes: a.n,
     pct_sin_luz: a.n ? Math.round((a.luz0 / a.n) * 100) : "", sin_luz_desde_el_corte: a.hrs.length, volvio_y_se_corto: a.rec, pct_sin_agua: a.n ? Math.round((a.agua0 / a.n) * 100) : "",
     pct_sin_senal: a.n ? Math.round((a.sen0 / a.n) * 100) : "", pct_senal_va_y_viene: a.n ? Math.round((a.sen1 / a.n) * 100) : "", indice_critico: a.n ? Math.round(a.crit * 100) : "",
     estado: a.n < MIN ? "sin datos suficientes" : a.crit >= 0.6 ? "rojo" : a.crit >= 0.3 ? "amarillo" : "verde",
@@ -1401,14 +1419,14 @@ $("#open").addEventListener("click", async (e) => {
       save(`semaforo-barrios-${perShort().replace(" ", "")}-${stamp()}.geojson`, JSON.stringify(fc), "application/geo+json");
     } else if (k === "arboles-csv") {
       const rows = arbolCells().sort((a, b) => b.max - a.max || b.n - a.n).map((c) => ({ urgencia: ARB[c.max].toLowerCase(), lat: c.lat, lng: c.lng,
-        barrio: BY_ID[c.barrio_id] ? BY_ID[c.barrio_id].properties.nombre : "", vecinos_que_reportan: c.n,
+        barrio: BY_ID[c.barrio_id] ? nomB(BY_ID[c.barrio_id]) : "", vecinos_que_reportan: c.n,
         sobre_cables: c.lv[4], corta_el_paso: c.lv[3], ocupa_un_carril: c.lv[2], en_la_vereda: c.lv[1],
         ultimo_reporte: localIso(c.last), google_maps: `https://maps.google.com/?q=${c.lat},${c.lng}`, fotos: c.fotos.map(fotoUrl).filter(Boolean).join(" ") }));
       save(`arboles-caidos-${perShort().replace(" ", "")}-${stamp()}.csv`, csv(toTable(rows)), "text/csv;charset=utf-8");
     } else if (k === "cambios-csv") {
       const lbl = { volvio: "volvió", se_corto: "se cortó", mejoro: "mejoró", empeoro: "empeoró" };
       const rows = [...CAMBIOS].sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).map((c) => ({ fecha_hora: localIso(c.created_at), barrio_codigo: c.barrio_id || "",
-        barrio: BY_ID[c.barrio_id] ? BY_ID[c.barrio_id].properties.nombre : "Fuera de Asunción", servicio: c.servicio === "senal" ? "señal" : c.servicio, cambio: lbl[c.cambio] || c.cambio }));
+        barrio: BY_ID[c.barrio_id] ? nomB(BY_ID[c.barrio_id]) : "Fuera de las ciudades del mapa", servicio: c.servicio === "senal" ? "señal" : c.servicio, cambio: lbl[c.cambio] || c.cambio }));
       save(`semaforo-cambios-24h-${stamp()}.csv`, csv(toTable(rows)), "text/csv;charset=utf-8");
     } else if (k.startsWith("puntos")) {
       const rows = [...PUNTOS.values()].map((p) => { const st = pState(p), f = BY_ID[p.barrio_id];
@@ -1488,7 +1506,7 @@ if (DEMO) {
         operadora: OPS[0], nota: null, sin_luz_desde: CORTE ? CORTE.toISOString() : null, recorte: false, created_at: new Date(Date.now() - 3600e3).toISOString() };
       ls.set("sb_mine", mine); upsert(mine); render(); updateDock();
     }
-    const f = BY_ID[mine.barrio_id], zona = f ? "en " + f.properties.nombre : "cerca tuyo";
+    const f = BY_ID[mine.barrio_id], zona = f ? "en " + nomB(f) : "cerca tuyo";
     closeSheets();
     $("#nudgeTxt").textContent = mine.luz ? `Vecinos ${zona} reportan cortes de luz. ¿Vos seguís con luz?` : `Vecinos ${zona} avisan que volvió la luz. ¿A vos también?`;
     $("#nudgeYes").textContent = mine.luz ? "Sí, tengo luz" : "Sí, volvió"; $("#nudgeYes").dataset.k = mine.luz ? "same" : "luz1";
@@ -1512,10 +1530,29 @@ async function load() {
     if (!lastLoad) setTimeout(load, 20000 + Math.random() * 40000);
   }
 }
-// nombres de barrios sobre el mapa (ayudan a ubicarse; se ven desde zoom 14)
-layer.eachLayer((l) => l.bindTooltip(l.feature.properties.nombre, { permanent: true, direction: "center", className: "blabel", interactive: false }));
-const zoomCls = () => $("#map").classList.toggle("showlabels", map.getZoom() >= 14);
+// límites de las ciudades (línea marcada) y su nombre con el mapa alejado
+const ciudLayer = L.geoJSON(window.CIUDADES || { type: "FeatureCollection", features: [] }, {
+  style: { color: "#1b1f24", weight: 2.2, opacity: 0.55, fill: false }, interactive: false,
+}).addTo(map);
+const ciudLabels = L.layerGroup((window.CIUDADES ? window.CIUDADES.features : []).map((f) =>
+  L.tooltip({ permanent: true, direction: "center", className: "clabel", interactive: false }).setLatLng([f.properties.lat, f.properties.lng]).setContent(f.properties.nombre)));
+// nombres de barrios: se crean solo con zoom ≥ 14 y solo los que están en pantalla (más liviano en celulares)
+const conNombre = new Set();
+function etiquetas() {
+  const z = map.getZoom();
+  if (z < 14) { if (!map.hasLayer(ciudLabels)) ciudLabels.addTo(map); }
+  else if (map.hasLayer(ciudLabels)) ciudLabels.remove();
+  if (z < 14) { conNombre.forEach((l) => l.unbindTooltip()); conNombre.clear(); return; }
+  const vb = map.getBounds().pad(0.2);
+  layer.eachLayer((l) => {
+    const ver = vb.intersects(l.getBounds());
+    if (ver && !conNombre.has(l)) { l.bindTooltip(l.feature.properties.nombre, { permanent: true, direction: "center", className: "blabel", interactive: false }); conNombre.add(l); }
+    else if (!ver && conNombre.has(l)) { l.unbindTooltip(); conNombre.delete(l); }
+  });
+}
+const zoomCls = () => { $("#map").classList.toggle("showlabels", map.getZoom() >= 14); etiquetas(); };
 map.on("zoomend", zoomCls);
+map.on("moveend", () => { if (map.getZoom() >= 14) etiquetas(); });
 map.fitBounds(layer.getBounds(), { paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80] });
 zoomCls();
 render();

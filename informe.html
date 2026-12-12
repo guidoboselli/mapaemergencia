@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta name="author" content="Guido Boselli">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14181d">
 <title>Informe en vivo · Mapa de emergencia Asunción</title>
@@ -76,9 +77,9 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
   <div class="note">
     <b>Cómo leer estos datos</b>
     <ul>
-      <li>Son reportes anónimos de vecinos, sin verificar. Cada "vecino" es un celular o navegador.</li>
+      <li>Son reportes anónimos de vecinos, sin verificar. Cada "vecino" es un celular o navegador. "Actualizaciones" son las veces que un vecino volvió a confirmar o cambió su estado (incluye "sigo igual").</li>
       <li>Luz, agua y señal: último reporte de cada vecino en las últimas 24 h. La evolución muestra el % de reportes de cada hora.</li>
-      <li>Un árbol figura como levantado solo si un vecino lo marca así; la cifra real probablemente sea mayor. Si dos vecinos reportan el mismo árbol, cuenta dos veces: las cuadras distintas corrigen ese duplicado.</li>
+      <li>Árboles: la cifra principal cuenta zonas de ~100 m donde 2 o más vecinos distintos reportaron un árbol caído. Los reportes sin depurar pueden repetir el mismo árbol y no se dan de baja solos cuando se levanta: solo si un vecino lo marca.</li>
       <li>Uso del sitio: cuenta navegadores, sin cookies de terceros ni IP. "Conectadas" = con el mapa abierto en pantalla en esos 5 minutos.</li>
     </ul>
     Se actualiza solo cada 5 minutos. Datos abiertos y código en <a id="repo" href="https://github.com/guidoboselli/mapaemergencia">GitHub</a>.
@@ -104,7 +105,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     if (k === "arb") {
       const L = (D.barrios_arb || []).filter((b) => NOMBRE[b.id]).sort((a, b) => b.u - a.u || b.v - a.v).slice(0, 10);
       if (!L.length) return '<div class="rk">Todavía no hay árboles con barrio identificado.</div>';
-      return `<div class="rk"><h3>Barrios con más árboles urgentes</h3><ol>${L.map((b) => `<li><span>${esc(NOMBRE[b.id])}</span><span><b style="color:var(--bad)">${nf(b.u)}</b><small>urgentes de ${nf(b.v)}</small></span></li>`).join("")}</ol></div>`;
+      return `<div class="rk"><h3>Barrios con más reportes de árboles urgentes (sin depurar)</h3><ol>${L.map((b) => `<li><span>${esc(NOMBRE[b.id])}</span><span><b style="color:var(--bad)">${nf(b.u)}</b><small>urgentes de ${nf(b.v)}</small></span></li>`).join("")}</ol></div>`;
     }
     const t = { l: "luz", a: "agua", s: "señal" }[k];
     const L = (D.barrios || []).filter((b) => NOMBRE[b.id]).sort((a, b) => b[k] - a[k] || b.n - a.n).slice(0, 10);
@@ -166,13 +167,15 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     const A = D.arboles || {}, U = D.uso || {};
     const sinLuz = D.luz == null ? null : 100 - D.luz;
     const urg = (A.n3 || 0) + (A.n4 || 0);
+    const CONF = A.confirmados != null;   // parche 9: árboles confirmados por 2 o más vecinos
+    const arbTop = CONF ? A.confirmados : A.vigentes;
     let h = "";
-    h += `<p class="lead">${nf(D.vecinos)} vecinos reportaron su situación${sinLuz != null ? `: ${pf(sinLuz, 0).replace(",0", "")} sigue sin luz` : ""}${A.vigentes != null ? ` y hay ${nf(A.vigentes)} árboles caídos sin levantar` : ""}.</p>`;
+    h += `<p class="lead">${nf(D.vecinos)} vecinos reportaron su situación${sinLuz != null ? `: ${pf(sinLuz, 0).replace(",0", "")} sigue sin luz` : ""}${arbTop != null ? CONF ? ` y hay árboles caídos confirmados en ${nf(arbTop)} puntos de la ciudad` : ` y hay ${nf(arbTop)} árboles caídos sin levantar` : ""}.</p>`;
     h += `<div class="kpis k4">
       <div class="kpi acc"><b>${nf(D.vecinos)}</b><span>vecinos reportaron</span></div>
-      <div class="kpi"><b>${nf(D.reportes)}</b><span>reportes recibidos</span></div>
+      <div class="kpi"><b>${nf(Math.max(0, (D.reportes || 0) - (D.vecinos || 0)))}</b><span>actualizaciones</span></div>
       <div class="kpi bad"><b>${pf(sinLuz, 1)}</b><span>sin luz</span></div>
-      <div class="kpi"><b>${nf(A.vigentes)}</b><span>árboles caídos</span></div></div>`;
+      <div class="kpi"><b>${nf(arbTop)}</b><span>${CONF ? "árboles caídos confirmados" : "árboles caídos"}</span></div></div>`;
 
     // servicios
     h += `<h2>Servicios ahora</h2><p class="sub">${nf(D.activos24)} vecinos con reporte en las últimas 24 h · verde: con servicio · rojo: sin servicio</p>`;
@@ -189,11 +192,14 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     const get = (k) => horas.map((hh) => (byH[hh] ? byH[hh][k] : null));
     h += `<h2>Evolución de la luz</h2><p class="sub">% de los reportes de cada hora que dicen tener luz</p>`;
     h += chart(horas, [{ vals: get("luz"), color: "var(--acc)", fill: true }], { ymax: 100, unit: "%", aria: "Porcentaje de reportes con luz por hora" });
-    h += `<h2>Reportes por hora</h2><p class="sub">${D.pico_hora ? `Pico: ${nf(D.pico_hora.n)} reportes a las ${hlab(D.pico_hora.h)}` : ""}</p>`;
+    h += `<h2>Reportes por hora</h2><p class="sub">Reportes nuevos y actualizaciones${D.pico_hora ? ` · pico: ${nf(D.pico_hora.n)} a las ${hlab(D.pico_hora.h)}` : ""}</p>`;
     h += chart(horas, [{ vals: horas.map((hh) => (byH[hh] ? byH[hh].n : 0)), color: "var(--grey)", bars: true }], { aria: "Reportes por hora" });
 
     // árboles
-    h += `<h2>Árboles caídos</h2><p class="sub">${nf(A.vigentes)} sin levantar en ${nf(A.cuadras)} cuadras · <b style="color:var(--bad)">${nf(urg)} urgentes</b> (sobre cables o cortan el paso)</p>`;
+    if (CONF) {
+      h += `<h2>Árboles caídos</h2><div class="kpis"><div class="kpi acc"><b>${nf(A.confirmados)}</b><span>puntos con árbol confirmado por 2 o más vecinos</span></div><div class="kpi bad"><b>${nf(A.conf_urg)}</b><span>de ellos urgentes (sobre cables o cortan el paso)</span></div></div>`;
+      h += `<p class="sub" style="margin-top:12px">Reportes vigentes sin depurar: ${nf(A.vigentes)}, en ${nf(A.cuadras)} zonas de ~100 m. Pueden incluir el mismo árbol reportado por varios vecinos o árboles ya levantados. Por nivel de urgencia:</p>`;
+    } else h += `<h2>Árboles caídos</h2><p class="sub">${nf(A.vigentes)} reportes sin levantar en ${nf(A.cuadras)} zonas de ~100 m · <b style="color:var(--bad)">${nf(urg)} urgentes</b> (sobre cables o cortan el paso)</p>`;
     const niveles = [["Sobre cables", A.n4, true], ["Corta todo el paso", A.n3, true], ["Ocupa un carril", A.n2, false], ["En la vereda", A.n1, false]];
     const mx = Math.max(1, ...niveles.map((x) => x[1] || 0));
     h += `<div class="tap" data-rk="arb" role="button" tabindex="0" aria-expanded="${abierto === "arb"}">`;
@@ -201,11 +207,11 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     h += `<p class="sub" style="margin:2px 0 0">${abierto === "arb" ? "▲ Ocultar" : "▼ Tocá para ver"} los barrios con más árboles urgentes</p></div>`;
     if (abierto === "arb") h += ranking(D, "arb");
     const levPct = A.reportados ? (A.levantados / A.reportados) * 100 : 0;
-    h += `<p class="sub" style="margin:14px 0 0"><b style="color:var(--ink)">Levantados según los vecinos:</b> ${nf(A.levantados)} de ${nf(A.reportados)} reportados (${pf(levPct)})</p><div class="prog"><i style="width:${levPct}%"></i></div>`;
+    h += `<p class="sub" style="margin:14px 0 0"><b style="color:var(--ink)">Marcados como levantados por los vecinos:</b> ${nf(A.levantados)} de ${nf(A.reportados)} reportes (${pf(levPct)})</p><div class="prog"><i style="width:${levPct}%"></i></div>`;
     // acumulado
     let ca = 0, cl = 0; const acA = [], acL = [];
     horas.forEach((hh) => { const r = byH[hh]; ca += r ? r.an : 0; cl += r ? r.al : 0; acA.push(ca); acL.push(cl); });
-    h += `<p class="sub" style="margin-top:14px">Acumulado desde ${horas[0] ? hlab(horas[0]) : "el inicio"} <span class="leg"><span><i style="background:var(--bad)"></i>reportados</span><span><i style="background:var(--ok)"></i>levantados</span></span></p>`;
+    h += `<p class="sub" style="margin-top:14px">Acumulado desde ${horas[0] ? hlab(horas[0]) : "el inicio"} <span class="leg"><span><i style="background:var(--bad)"></i>reportes de árbol</span><span><i style="background:var(--ok)"></i>marcados como levantados</span></span></p>`;
     h += chart(horas, [{ vals: acA, color: "var(--bad)" }, { vals: acL, color: "var(--ok)" }], { aria: "Árboles reportados y levantados, acumulado" });
     if (A.fotos) h += `<p class="sub">${nf(A.fotos)} fotos de árboles subidas por vecinos.</p>`;
 

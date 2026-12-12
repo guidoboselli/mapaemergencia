@@ -75,13 +75,5 @@ window.CONFIG = {
       { nombre: "Atención ciudadana (llamadas)", tel: "0216273211", detalle: "021 627 3211" },
       { nombre: "Atención ciudadana (llamadas)", tel: "0216273510", detalle: "021 627 3510" }
     ]}
-  ],
-  CONSEJOS: [
-    "Generadores siempre al aire libre, lejos de ventanas. Nunca dentro de la casa o el garaje: el monóxido de carbono mata sin olor.",
-    "Si dudás del agua, hervila 1 minuto o poné 2 gotas de lavandina sin perfume por litro y esperá 30 minutos.",
-    "Abrí la heladera lo menos posible. Si un alimento perecedero estuvo más de 2 horas a temperatura ambiente, descartalo.",
-    "Desenchufá heladera, aire y electrónicos: cuando vuelve la luz puede haber picos que los dañen.",
-    "Batería: modo ahorro, brillo bajo, datos apagados cuando no los uses. Un mensaje gasta menos que una llamada.",
-    "Preferí linternas a velas. Si usás velas, lejos de cortinas y nunca solas con chicos."
   ]
 };

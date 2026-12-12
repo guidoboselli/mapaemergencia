@@ -6,6 +6,8 @@ Un mapa para saber, entre todos, qué barrios de Asunción siguen sin luz, sin a
 
 Es una **iniciativa ciudadana**: no es un sitio oficial, no tiene fines de lucro y todo lo que hay acá, el código y los datos, es abierto.
 
+Al 12 de diciembre de 2026, más de **25.000 vecinos** habían enviado unos **35.000 reportes**, con picos de más de **1.100 personas** conectadas al mismo tiempo. Las cifras actualizadas están en el [informe en vivo](https://mapaemergencia.org/informe.html).
+
 ---
 
 ## Cómo se usa
@@ -21,17 +23,19 @@ Cada barrio se pinta como un semáforo:
 - 🟢 **Verde:** la mayoría está bien.
 - ⚪ **Gris:** todavía hay pocos reportes. ¡Sumá el tuyo!
 
-En **Barrios** vas a ver el resumen de la ciudad, la **evolución** hora por hora, los barrios más críticos y el **progreso**: cuántos vecinos avisaron que volvió la luz o el agua. Con **Compartir resumen** mandás las cifras del momento por WhatsApp.
+Arriba del mapa elegís qué ver: **Barrios** (el semáforo), **Puntos** (cada reporte), **Árboles** y **Ayuda**. Abajo, en **Resumen**, están las cifras de la ciudad, la **evolución** hora por hora, los barrios más críticos y el **progreso**: cuántos vecinos avisaron que volvió la luz o el agua.
 
-Si en tu cuadra hay un **árbol caído**, podés marcarlo en el mismo reporte. Y si tenés un local con luz, internet o agua para compartir, cargalo en **Ayuda → Quiero ayudar**.
+El **[informe en vivo](https://mapaemergencia.org/informe.html)** junta todo en una página para compartir con prensa o autoridades: cifras, evolución, rankings de barrios y uso del sitio. Se actualiza solo.
+
+Si ves un **árbol caído**, marcalo en el mismo reporte con su nivel de urgencia, dónde está (en tu cuadra o en otro lugar) y, si querés, una foto. Y si tenés un local con luz, internet o agua para compartir, cargalo en **Ayuda → Quiero ayudar**.
 
 > ⚠️ **Esto no es un servicio de emergencias.** Reportar acá no avisa a nadie. Ante una emergencia, llamá al **911**. Para reclamos de luz, ANDE atiende en el **160**.
 
 ## Los datos son de todos
 
-Los reportes son **anónimos**: no pedimos nombre ni teléfono, y la ubicación se guarda aproximada. Se publican como **datos abiertos** (licencia CC BY 4.0) para que cualquiera pueda usarlos: vecinos, periodistas, investigadores, ANDE, ESSAP o la Municipalidad.
+Los reportes son **anónimos**: no pedimos nombre ni teléfono, y la ubicación se guarda aproximada. Para saber cuánta gente usa el mapa contamos visitas con un identificador aleatorio, sin cookies de terceros ni IP. Se publican como **datos abiertos** (licencia CC BY 4.0) para que cualquiera pueda usarlos: vecinos, periodistas, investigadores, ANDE, ESSAP o la Municipalidad.
 
-Desde el mapa, en **Barrios → Datos abiertos**, se descargan en planillas (CSV, se abren en Excel) o en formato de mapa (GeoJSON, para QGIS). También hay una API pública: los detalles están en [TECNICO.md](TECNICO.md).
+Desde el mapa, en **Resumen → Datos abiertos**, se descargan en planillas (CSV, se abren en Excel) o en formato de mapa (GeoJSON, para QGIS). También hay una API pública: los detalles están en [TECNICO.md](TECNICO.md).
 
 Son reportes de vecinos, **sin verificar**. Sirven para ver tendencias y ayudar a priorizar, no reemplazan la información oficial.
 
@@ -43,5 +47,7 @@ Son reportes de vecinos, **sin verificar**. Sirven para ver tendencias y ayudar 
 - **¿Querés hacerlo en otra ciudad?** Está pensado para copiarse: [TECNICO.md](TECNICO.md) explica cómo armarlo en una tarde.
 
 ## Contacto
+
+Desarrollado por [Guido Boselli](https://www.linkedin.com/in/guidoboselli/), con los reportes de miles de vecinos de Asunción.
 
 ¿Viste un error o tenés una sugerencia? Escribinos en [Issues](https://github.com/guidoboselli/mapaemergencia/issues).

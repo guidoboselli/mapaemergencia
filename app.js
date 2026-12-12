@@ -135,17 +135,19 @@ const Demo = {
   }
 };
 
-let sb = null, statsRapidas = true;
+let sb = null, statsRapidas = true, cambiosRapidos = true;
 const Supa = {
   async load() {
     const h = Math.max(3, view.hours); loadedH = h;
     const since = new Date(Date.now() - h * 3600e3).toISOString();
-    const out = [];
-    for (let from = 0; from < 50000; from += 1000) {
-      const { data, error } = await sb.from("ultimos").select(RCOLS)
+    // directo a la tabla (índice por fecha): mucho más liviano para la base que la vista "ultimos",
+    // que se recalculaba entera en cada tanda. Acá se queda el último reporte de cada vecino.
+    const out = [], visto = new Set();
+    for (let from = 0; from < 80000; from += 1000) {
+      const { data, error } = await sb.from("reportes").select(RCOLS)
         .gte("created_at", since).order("created_at", { ascending: false }).range(from, from + 999);
       if (error) throw error;
-      out.push(...data);
+      for (const r of data) if (!visto.has(r.device_id)) { visto.add(r.device_id); out.push(r); }
       if (data.length < 1000) break;
     }
     return out;
@@ -208,6 +210,12 @@ const Supa = {
     if (error) throw error; return data;
   },
   async loadCambios() {
+    // primero la copia guardada (parche 9); si no existe, la vista
+    if (cambiosRapidos) {
+      const { data, error } = await sb.rpc("cambios_rapidos");
+      if (!error && Array.isArray(data)) return data;
+      cambiosRapidos = false;
+    }
     const since = new Date(Date.now() - 24 * 3600e3).toISOString();
     const { data, error } = await sb.from("cambios").select("created_at,barrio_id,servicio,cambio").gte("created_at", since).order("created_at", { ascending: false }).limit(20000);
     if (error) throw error; return data;
@@ -644,7 +652,7 @@ $("#shareTop").addEventListener("click", async () => {
 });
 function renderStatsBox() {
   if (!STATS) return;
-  $("#statsAll").textContent = `En total: ${fmt(STATS.vecinos)} vecinos y ${fmt(STATS.reportes)} reportes.` ;
+  $("#statsAll").textContent = `En total: ${fmt(STATS.vecinos)} vecinos reportaron y actualizaron ${fmt(Math.max(0, STATS.reportes - STATS.vecinos))} veces.` ;
 }
 function onPickBarrio(e) {
   const b = e.target.closest("button[data-id]"); if (!b) return;

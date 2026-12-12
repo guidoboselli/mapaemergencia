@@ -2,7 +2,11 @@
 /vendor/*
   Cache-Control: public, max-age=31536000, immutable
 # Mapa de barrios e imágenes: cambian muy rara vez.
+# OJO: si cambiás barrios.js o ciudades.js, cambiá también el ?v= en index.html e informe.html,
+# así los celulares bajan la versión nueva en lugar de usar la guardada.
 /barrios.js
+  Cache-Control: public, max-age=86400
+/ciudades.js
   Cache-Control: public, max-age=86400
 /*.png
   Cache-Control: public, max-age=604800

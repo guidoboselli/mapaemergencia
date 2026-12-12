@@ -9,13 +9,15 @@ Todo lo necesario para entender, mejorar o replicar el mapa en otra ciudad. Para
 | Página | Archivos estáticos (HTML + JS, sin frameworks) en Cloudflare, con dominio propio. También funciona en Netlify o GitHub Pages | Gratis (dominio ~10 USD/año) |
 | Base de datos | Supabase (Postgres), región São Paulo | Gratis para empezar; con tráfico alto, plan Pro (25 USD/mes por organización + ~10 a 15 USD por proyecto) |
 | Mapa base | OpenStreetMap, con respaldo de OSM Humanitario (HOT) | Gratis |
-| Barrios | 68 polígonos del INE (Censo 2022), simplificados | — |
+| Barrios | 68 de Asunción y 221 de 9 ciudades de Central, del INE (Censo 2022), simplificados | — |
 
 ### Archivos
 
 - `index.html` y `app.js`: la app completa.
 - `config.js`: lo único que hay que editar (claves, textos, teléfonos, operadoras, hora del corte, avisos).
-- `barrios.js`: los barrios de Asunción (43 KB). Para otra ciudad, reemplazalo por sus polígonos con propiedades `id`, `nombre`, `pob` y `viv`.
+- `barrios.js`: barrios de Asunción y del Gran Asunción (213 KB, 43 KB comprimido), con propiedades `id` (código INE), `nombre`, `ciudad`, `pob` y `viv` (población y viviendas, solo para Asunción). Para otra ciudad, reemplazalo por sus polígonos.
+- `ciudades.js`: límites de las ciudades, que se dibujan con línea marcada y nombre.
+- `CHANGELOG.md`: registro de cambios. Las dos últimas novedades se muestran en Info (`NOVEDADES` en `config.js`).
 - `informe.html`: informe público en vivo (cifras, evolución, rankings y uso del sitio).
 - `terminos.html`: términos y privacidad.
 - `supabase.sql`: base de datos (tablas, permisos, antiabuso y vistas). Los `supabase-parche-5.sql` a `supabase-parche-9.sql` suman fotos, ubicación del árbol, visitas, informe en vivo y cachés: en una instalación nueva se corren después, en orden.
@@ -30,7 +32,7 @@ Abrí `index.html` con doble clic. Con `SUPABASE_URL` vacío arranca en **modo p
 
 ## Instalar desde cero (~30 min)
 
-1. **Supabase:** creá un proyecto en São Paulo. En **SQL Editor**, pegá todo `supabase.sql` y tocá **Run**. Después corré, en orden, `supabase-parche-5.sql` a `supabase-parche-9.sql`. Los parches 8 y 9 usan pg_cron, que Supabase trae incluido.
+1. **Supabase:** creá un proyecto en São Paulo. En **SQL Editor**, pegá todo `supabase.sql` y tocá **Run**. Después corré, en orden, `supabase-parche-5.sql` a `supabase-parche-11.sql`. Los parches 8 y 9 usan pg_cron, que Supabase trae incluido.
 2. **Claves:** en **Project Settings → API Keys**, copiá la *Project URL* y la clave **anon** (legacy, empieza con `eyJ…`) en `config.js`. La clave anon es pública por diseño: la seguridad está en las reglas de `supabase.sql`.
 3. **Publicar:** en Cloudflare, **Workers & Pages → Create application → Upload your static files**, y arrastrá la carpeta. Conectá tu dominio en **Settings → Domains & Routes → Custom domain**.
 4. **Ajustar** en `config.js`: hora de inicio del corte, teléfonos útiles, operadoras, colores y enlace al repo.
@@ -104,3 +106,8 @@ Según `pg_stat_statements` del primer día, el 80% del tiempo de la base se iba
 - La vista `ultimos` sigue disponible para la API pública.
 - El informe muestra como cifra principal de árboles las zonas de ~100 m donde 2 o más vecinos distintos reportaron un árbol (`arboles.confirmados` y `arboles.conf_urg` en `rpc/informe`). El conteo bruto de reportes vigentes queda como dato secundario, porque la pregunta del árbol es obligatoria y repite árboles. Para ver todas las variantes: `arboles-conservador.sql`.
 - Parche 10: en todo el sitio los árboles se cuentan igual, como puntos confirmados. Eso incluye las barras por urgencia (`arboles.conf_niv`, cada punto en su nivel más urgente), el ranking de barrios del informe, el Resumen, la lista y los recuadros de barrio del mapa, y el total de la ciudad en `stats.arb_conf`. El mapa sigue mostrando también los puntos con un solo reporte.
+
+## Gran Asunción (parche 11)
+- Códigos de barrio del INE: Asunción `00` + 5 dígitos; Central `11` + distrito + área + barrio (8 dígitos). El parche 11 habilita los dos formatos en `reportes` y `puntos`.
+- Los reportes viejos de esas ciudades se guardaron sin barrio. El mapa los ubica al cargarlos, con un índice por zonas de ~1 km, sin tocar la base. Los rankings del informe en vivo siguen usando el barrio guardado en la base, así que esos reportes viejos todavía no entran en ellos.
+- Rendimiento medido con 30 mil reportes y el procesador del celular simulado 4 veces más lento: carga en 2,1 s y repinta en ~75 ms. Para lograrlo, la lista de barrios se arma solo al abrirla y los nombres de barrio se crean solo con zoom 14 o más, para los barrios que están en pantalla.

@@ -1,12 +1,14 @@
-# Mapa de emergencia · Asunción
+# Mapa de emergencia · Gran Asunción
 
 **👉 https://mapaemergencia.org**
 
-Un mapa para saber, entre todos, qué barrios de Asunción siguen sin luz, sin agua o sin señal. Cada vecino cuenta cómo está en su casa y el mapa arma una foto en tiempo real de la ciudad: qué barrios están peor, cuáles se van recuperando y cuánta gente sigue esperando.
+Un mapa para saber, entre todos, qué barrios de Asunción y del Gran Asunción siguen sin luz, sin agua o sin señal. Cada vecino cuenta cómo está en su casa y el mapa arma una foto en tiempo real de la ciudad: qué barrios están peor, cuáles se van recuperando y cuánta gente sigue esperando.
 
 Es una **iniciativa ciudadana**: no es un sitio oficial, no tiene fines de lucro y todo lo que hay acá, el código y los datos, es abierto.
 
-Al 12 de diciembre de 2026, más de **25.000 vecinos** habían enviado unos **35.000 reportes**, con picos de más de **1.100 personas** conectadas al mismo tiempo. Las cifras actualizadas están en el [informe en vivo](https://mapaemergencia.org/informe.html).
+Al 12 de diciembre de 2026, más de **25.000 vecinos** habían enviado unos **35.000 reportes**, con picos de más de **1.100 personas** conectadas al mismo tiempo. Las cifras actualizadas están en el [informe en vivo](https://mapaemergencia.org/informe.html), y los cambios del sitio en [CHANGELOG.md](CHANGELOG.md).
+
+Cubre Asunción y 9 ciudades vecinas: Lambaré, Fernando de la Mora, Villa Elisa, Luque, San Lorenzo, Ñemby, Mariano Roque Alonso, San Antonio y Capiatá.
 
 ---
 

@@ -5,8 +5,8 @@
 <meta name="author" content="Guido Boselli">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14181d">
-<title>Informe en vivo · Mapa de emergencia Asunción</title>
-<meta name="description" content="Cifras en vivo del mapa ciudadano de emergencia de Asunción: luz, agua, señal, árboles caídos y uso del sitio, con su evolución.">
+<title>Informe en vivo · Mapa de emergencia Gran Asunción</title>
+<meta name="description" content="Cifras en vivo del mapa ciudadano de emergencia del Gran Asunción: luz, agua, señal, árboles caídos y uso del sitio, con su evolución.">
 <meta property="og:title" content="Informe en vivo · Mapa de emergencia Asunción">
 <meta property="og:description" content="Luz, agua, señal y árboles caídos según los vecinos. Se actualiza solo.">
 <meta property="og:image" content="https://mapaemergencia.org/og.png">
@@ -20,7 +20,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{background:#14181d;color:#fff;padding:14px 16px 12px}
-header h1{margin:0;font-size:18px}header p{margin:2px 0 0;font-size:13px;color:#c9d0d7}
+header h1{margin:0;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header p{margin:2px 0 0;font-size:13px;color:#c9d0d7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header a{color:#fff}
 main{max-width:720px;margin:0 auto;padding:12px 14px 40px}
 .upd{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);margin:4px 0 14px}
@@ -66,8 +66,8 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
 </head>
 <body>
 <header>
-  <h1>Informe en vivo · Mapa de emergencia Asunción</h1>
-  <p>Iniciativa ciudadana · lo que reportan los vecinos · <a href="./">ver el mapa</a></p>
+  <h1>Informe en vivo · Gran Asunción</h1>
+  <p>Iniciativa ciudadana · <a href="./">Ver el mapa</a></p>
 </header>
 <main>
   <div class="upd"><span class="dot off" id="dot"></span><span id="upd">Cargando…</span></div>
@@ -87,7 +87,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
 </main>
 <footer>Iniciativa ciudadana, no oficial · <a href="terminos.html">Términos</a> · Emergencias: 911</footer>
 <script src="config.js"></script>
-<script src="barrios.js"></script>
+<script src="barrios.js?v=ga1"></script>
 <script>
 (() => {
   const C = window.CONFIG || {};
@@ -99,7 +99,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   // "2026-12-11T16:00" (hora de Paraguay) → partes
   const hp = (h) => { const m = /(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(h || ""); return m ? { d: m[3] + "/" + m[2], h: +m[4], mi: m[5], k: m[0] } : null; };
-  const NOMBRE = {}; try { for (const f of window.BARRIOS.features) NOMBRE[f.properties.id] = f.properties.nombre; } catch (e) {}
+  const NOMBRE = {}; try { for (const f of window.BARRIOS.features) NOMBRE[f.properties.id] = f.properties.nombre + (f.properties.ciudad && f.properties.ciudad !== "Asunción" ? " · " + f.properties.ciudad : ""); } catch (e) {}
   let abierto = null; // ranking desplegado
   function ranking(D, k) {
     if (k === "arb") {
@@ -269,7 +269,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
   $("#share").addEventListener("click", async () => {
     const url = location.href.split("#")[0];
     const D = last || {}, A = D.arboles || {};
-    const t = `Informe en vivo del mapa de emergencia de Asunción: ${nf(D.vecinos)} vecinos reportaron${D.luz != null ? `, ${pf(100 - D.luz, 0)} sigue sin luz` : ""}${A.vigentes != null ? ` y hay ${nf(A.vigentes)} árboles caídos` : ""}.`;
+    const t = `Informe en vivo del mapa de emergencia del Gran Asunción: ${nf(D.vecinos)} vecinos reportaron${D.luz != null ? `, ${pf(100 - D.luz, 0)} sigue sin luz` : ""}${A.vigentes != null ? ` y hay ${nf(A.vigentes)} árboles caídos` : ""}.`;
     if (navigator.share) { try { await navigator.share({ title: document.title, text: t, url }); } catch (e) {} }
     else location.href = "https://wa.me/?text=" + encodeURIComponent(t + " " + url);
   });

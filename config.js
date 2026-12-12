@@ -21,8 +21,17 @@ window.CONFIG = {
   TIEMPO_REAL: false,
   POLL_SEGUNDOS: 90,
 
-  // Mínimo de reportes para pintar un barrio (con menos queda en gris)
+  // Mínimo histórico sin ponderar; también se exige para pintar un barrio.
   MIN_REPORTES: 3,
+
+  // Semáforo estimado: los reportes pierden peso con el tiempo, sin importar su contenido.
+  ESTADO_TEMPORAL: {
+    VIDA_MEDIA_MIN: 30,
+    VENTANA_RECIENTE_MIN: 60,
+    MIN_DISPOSITIVOS_RECIENTES: 3,
+    MIN_PESO_RECIENTE: 1, // equivale al peso de 1 reporte recién hecho
+    REFRESCO_SEG: 60,
+  },
 
   // Inicio del corte general (para "¿desde cuándo estás sin luz?" y el contador)
   CORTE_INICIO: "2026-12-08T21:00:00-03:00",

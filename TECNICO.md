@@ -111,3 +111,74 @@ Según `pg_stat_statements` del primer día, el 80% del tiempo de la base se iba
 - Códigos de barrio del INE: Asunción `00` + 5 dígitos; Central `11` + distrito + área + barrio (8 dígitos). El parche 11 habilita los dos formatos en `reportes` y `puntos`.
 - Los reportes viejos de esas ciudades se guardaron sin barrio. El mapa los ubica al cargarlos, con un índice por zonas de ~1 km, sin tocar la base. Los rankings del informe en vivo siguen usando el barrio guardado en la base, así que esos reportes viejos todavía no entran en ellos.
 - Rendimiento medido con 30 mil reportes y el procesador del celular simulado 4 veces más lento: carga en 2,1 s y repinta en ~75 ms. Para lograrlo, la lista de barrios se arma solo al abrirla y los nombres de barrio se crean solo con zoom 14 o más, para los barrios que están en pantalla.
+
+## Estado visual estimado con decaimiento temporal
+
+Los colores del mapa y del ranking estiman la situación **dentro del período
+elegido** a partir de reportes ciudadanos; no miden el porcentaje de toda la
+población. Puede haber más participación cuando se corta un servicio que cuando
+se restablece. Dar más peso a la información reciente ayuda a reducir el efecto
+de reportes viejos, pero no corrige ese sesgo de participación por sí solo.
+
+- Se usa el último reporte de cada dispositivo, igual que antes. Si el usuario
+  filtra por operadora, solo los reportes de esa operadora aportan evidencia
+  o peso de señal. Primero se aplica el período elegido y después el peso.
+- Cada reporte válido recibe `2 ** (-edadEnMinutos / VIDA_MEDIA_MIN)` tanto si
+  hay servicio como si no. Una marca de tiempo futura no recibe peso mayor que 1.
+- Por servicio, la estimación es `Σ(peso × severidad) / Σ(peso)`. La severidad es
+  0 si funciona, 1 si no funciona y 0,5 para señal intermitente. General conserva
+  la combinación de luz (50%), agua (35%) y señal (15%).
+- Se mantienen los umbrales: verde por debajo de 30%, amarillo desde 30% y rojo
+  desde 60%. Gris significa **evidencia reciente insuficiente**, no «sin servicio».
+- Se mantiene `MIN_REPORTES`. Además, entre los reportes que entran en el filtro
+  se necesitan 3 dispositivos distintos en los últimos 60 minutos y una suma
+  de pesos recientes de al menos 1. Los reportes de más de 60 minutos pueden
+  contribuir al cálculo dentro del período elegido, pero nunca habilitan color.
+- El mapa recalcula en memoria cada minuto en una pestaña visible y al volver
+  a ella; no se agregan consultas a Supabase. Los puntos individuales muestran
+  el reporte observado. Los porcentajes del panel, los gráficos históricos y los
+  CSV/GeoJSON siguen sin ponderar; el número de barrios en rojo es un recuento del
+  semáforo estimado. El color exportado conserva la regla histórica sin ponderar
+  y por eso puede diferir del mapa.
+
+### Por qué probar 30 minutos
+
+En Luz o Agua, con 20 reportes de hace 2 h y 5 nuevos, el grupo antiguo aporta
+`20 × 2⁻⁴ = 1,25` y el nuevo aporta 5. Si los antiguos indican un corte, la
+interrupción estimada es 20%; si los nuevos indican el corte, es 80%. Con una
+vida media de 60 min los dos grupos pesan lo mismo: 50% en ambos ejemplos.
+Con 15 min se llega a 1,54%/98,46%, mucho más sensible a un grupo nuevo pequeño.
+
+El mínimo de dispositivos evita que un único reporte decida. El mínimo de
+peso evita que tres reportes casi vencidos mantengan el color: si los tres
+tienen la misma edad, el límite es `30 × log₂(3) ≈ 47,5 min`. Cuatro reportes
+a la hora aún suman 1. Con una caída de participación sostenida se verá más
+gris: es preferible mostrar falta de evidencia que interpretar silencio como
+normalidad o como corte. Si no entra ni sale ningún reporte del período, el
+tiempo multiplica todos los pesos por el mismo factor: el cociente no cambia,
+aunque el color sí puede desaparecer al vencer la evidencia.
+
+Los parámetros iniciales están juntos en `CONFIG.ESTADO_TEMPORAL`. No están
+calibrados con datos reales. Para validarlos, reproducir cortes y recuperaciones
+históricas usando solo los reportes disponibles hasta cada instante; comparar
+demora de detección, cambios de color espurios y tiempo en gris por barrio y por
+operadora. Si se dispone de referencia independiente, contrastar contra ella.
+No sirve validar únicamente contra los mismos reportes que produjeron el color.
+
+### Pruebas aisladas
+
+```sh
+node --test pruebas/estado-temporal.test.js
+python -m pip install playwright
+python -m playwright install chromium
+python pruebas/estado-temporal-navegador.py
+```
+
+La prueba de navegador usa datos sintéticos y bloquea las solicitudes externas.
+`CHROMIUM_PATH` permite usar un Chromium instalado. El benchmark mide solo la
+agregación en memoria, no la descarga, la carga del mapa ni el pintado de puntos.
+
+En una ejecución local de Chromium con CPU ralentizada 4×, la agregación en
+memoria (tras cuatro pasadas de calentamiento) dio medianas aproximadas de
+17 ms para 30.000 reportes y 47 ms para 80.000; los percentiles 95 fueron 26 ms
+y 64 ms. Son datos de prueba, no mediciones en teléfonos reales.

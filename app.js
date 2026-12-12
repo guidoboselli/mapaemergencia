@@ -2,6 +2,8 @@
 "use strict";
 const C = window.CONFIG || {};
 const MIN = C.MIN_REPORTES || 3;
+const TD = window.EstadoTemporal;
+const VIGENCIA = TD.parametros(C.ESTADO_TEMPORAL);
 const OPS = C.OPERADORAS || ["Tigo", "Personal", "Claro"];
 const OPC = C.OPERADORA_COLOR || {};
 const ARBOL_ON = C.PREGUNTA_ARBOL !== false;
@@ -88,11 +90,18 @@ function barrioAt(lat, lng) {
 
 /* ---------- almacenamiento: Supabase o modo prueba ---------- */
 const reports = new Map(); // device_id -> último reporte
+const tiemposReporte = new WeakMap();
+function tiempoReporte(r) {
+  // Un reporte guardado no cambia de fecha. La caché no retiene los reemplazados.
+  let t = tiemposReporte.get(r);
+  if (t === undefined) { t = Date.parse(r.created_at); tiemposReporte.set(r, t); }
+  return t;
+}
 function upsert(r) {
   // reportes guardados sin barrio (de fuera de Asunción, antes de sumar el Gran Asunción): se ubican acá
   if (!r.barrio_id && r.lat != null) { const f = barrioAt(r.lat, r.lng); if (f) r.barrio_id = f.properties.id; }
   const cur = reports.get(r.device_id);
-  if (!cur || new Date(r.created_at) >= new Date(cur.created_at)) reports.set(r.device_id, r);
+  if (!cur || tiempoReporte(r) >= tiempoReporte(cur)) reports.set(r.device_id, r);
 }
 
 /* ---------- cambios de estado (progreso) ---------- */
@@ -296,21 +305,31 @@ function renderLive() {
 async function loadStats() { try { STATS = await store.stats(); renderLive(); renderStatsBox(); if (typeof renderArbRes === "function") renderArbRes(); } catch (e) { console.error(e); } }
 function current() {
   const cut = Date.now() - view.hours * 3600e3;
-  return [...reports.values()].filter((r) => new Date(r.created_at).getTime() >= cut);
+  return [...reports.values()].filter((r) => tiempoReporte(r) >= cut);
 }
 
 /* ---------- agregación por barrio ---------- */
-function aggregate() {
+function aggregate(ahora = Date.now()) {
   const A = {};
-  for (const f of FEATS) A[f.properties.id] = { n: 0, luz0: 0, agua0: 0, sen0: 0, sen1: 0, rec: 0, ops: {}, last: null, notes: [], hrs: [] };
-  for (const r of current()) {
+  const corte = ahora - view.hours * 3600e3;
+  for (const f of FEATS) A[f.properties.id] = { n: 0, luz0: 0, agua0: 0, sen0: 0, sen1: 0, rec: 0, ops: {}, last: null, notes: [], hrs: [], temporal: TD.nuevo() };
+  for (const r of reports.values()) {
     const a = A[r.barrio_id]; if (!a) continue;
+    const t = tiempoReporte(r);
+    if (!(t >= corte)) continue;
+    const edad = (ahora - t) / 60000;
+    const w = TD.peso(edad, VIGENCIA), reciente = edad <= VIGENCIA.VENTANA_RECIENTE_MIN;
     a.n++;
     if (!r.luz) { a.luz0++; if (r.recorte) a.rec++; else if (r.sin_luz_desde) a.hrs.push(Math.max(0, hoursSince(r.sin_luz_desde))); }
     if (!r.agua) a.agua0++;
     const L = lvl(r);
     if (L === 0) a.sen0++; else if (L === 1) a.sen1++;
-    if (r.operadora) { const o = a.ops[r.operadora] || (a.ops[r.operadora] = { n: 0, l: [0, 0, 0] }); o.n++; o.l[L]++; }
+    TD.acumular(a.temporal, r, L, w, reciente);
+    if (r.operadora) {
+      const o = a.ops[r.operadora] || (a.ops[r.operadora] = { n: 0, l: [0, 0, 0], temporal: TD.nuevo() });
+      o.n++; o.l[L]++;
+      TD.acumular(o.temporal, r, L, w, reciente);
+    }
     if (!a.last || r.created_at > a.last) a.last = r.created_at;
     if (r.nota) a.notes.push(r);
   }
@@ -323,14 +342,10 @@ function aggregate() {
   }
   return A;
 }
+// Solo para el semáforo y su ranking visual. Los recuentos y exportaciones usan los datos crudos.
 function value(a) {
-  if (view.mode === "luz") return a.n >= MIN ? a.luz0 / a.n : null;
-  if (view.mode === "agua") return a.n >= MIN ? a.agua0 / a.n : null;
-  if (view.mode === "senal") {
-    if (view.op) { const o = a.ops[view.op]; return o && o.n >= MIN ? (o.l[0] + 0.5 * o.l[1]) / o.n : null; }
-    return a.n >= MIN ? a.sen : null;
-  }
-  return a.n >= MIN ? a.crit : null;
+  const grupo = view.mode === "senal" && view.op ? a.ops[view.op] : a;
+  return grupo ? TD.estimar(grupo.temporal, view.mode, grupo.n, MIN, VIGENCIA) : null;
 }
 const colorFor = (v) => (v == null ? COL.nd : v >= 0.6 ? COL.bad : v >= 0.3 ? COL.mid : COL.ok);
 
@@ -369,6 +384,9 @@ if (view.pts) ptsLayer.addTo(map);
 
 function popupHtml(f) {
   const a = AGG[f.properties.id];
+  const valor = value(a);
+  const modo = { general: "General", luz: "Luz", agua: "Agua", senal: "Señal" + (view.op ? " · " + view.op : "") }[view.mode];
+  const estimado = valor == null ? "sin evidencia reciente suficiente" : "≈ " + pct(valor) + (view.mode === "general" ? " de criticidad" : " de interrupción");
   const rows = [];
   if (a.n) {
     rows.push(["Sin luz", a.luz0, a.n], ["Sin agua", a.agua0, a.n], ["Sin señal", a.sen0, a.n], ["Señal va y viene", a.sen1, a.n]);
@@ -384,29 +402,44 @@ function popupHtml(f) {
     (a.rec ? `<tr><td>Volvió y se cortó otra vez</td><td>${a.rec} vecino${a.rec > 1 ? "s" : ""}</td></tr>` : "");
   return `<div class="pp"><h3>${esc(nomB(f))}</h3>
     <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : "Sin reportes en " + perTxt()}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}</div>
-    ${a.n ? `<table>${rows.map(([t, x, n]) => `<tr><td>${t}</td><td>${pct(x / n)} (${x}/${n})</td></tr>`).join("")}${hrow}${opRows}</table>` : ""}
+    <div class="m"><b>Estado estimado · ${esc(modo)}:</b> ${estimado}</div>
+    ${a.n ? `<b class="m">Recuentos del período (sin ponderar)</b><table>${rows.map(([t, x, n]) => `<tr><td>${t}</td><td>${pct(x / n)} (${x}/${n})</td></tr>`).join("")}${hrow}${opRows}</table>` : ""}
   </div>`;
 }
-let popupFeat = null;
+let popupFeat = null, barrioPopup = null;
 function openPopup(f, latlng) {
   loadCambios();
-  popupFeat = f;
-  L.popup({ maxWidth: 280, maxHeight: Math.max(220, Math.round(innerHeight * 0.55)), autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
+  const popup = L.popup({ maxWidth: 280, maxHeight: Math.max(220, Math.round(innerHeight * 0.55)), autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
     .setLatLng(latlng || layer.getLayers().find((l) => l.feature === f).getBounds().getCenter())
     .setContent(popupHtml(f)).openOn(map);
+  popupFeat = f; barrioPopup = popup;
 }
 map.on("popupopen", () => $("#legend").classList.add("hide"));
-map.on("popupclose", () => { popupFeat = null; $("#legend").classList.remove("hide"); });
+map.on("popupclose", () => { popupFeat = barrioPopup = null; $("#legend").classList.remove("hide"); });
 
-function renderMap() {
+function renderBarrioColors() {
   const fade = typeof arbOn !== "undefined" && arbOn ? 0.35 : 1;
-  layer.setStyle((f) => view.bar
-    ? { fillColor: colorFor(value(AGG[f.properties.id])), fillOpacity: (value(AGG[f.properties.id]) == null ? 0.25 : 0.62) * fade, opacity: 1 }
-    : { fillOpacity: 0, opacity: 0.35 });
+  layer.eachLayer((l) => {
+    const v = value(AGG[l.feature.properties.id]);
+    const fillColor = colorFor(v), fillOpacity = view.bar ? (v == null ? 0.25 : 0.62) * fade : 0;
+    const opacity = view.bar ? 1 : 0.35;
+    if (l.options.fillColor !== fillColor || l.options.fillOpacity !== fillOpacity || l.options.opacity !== opacity)
+      l.setStyle({ fillColor, fillOpacity, opacity });
+  });
+}
+let actualesEnMapa = 0;
+function renderMap() {
+  renderBarrioColors();
   renderLegend();
+  renderReportPoints();
+  if (popupFeat) map.closePopup();
+}
+function renderReportPoints() {
   ptsLayer.clearLayers();
   if (view.pts) {
-    for (const r of current()) {
+    const actuales = current();
+    actualesEnMapa = actuales.length;
+    for (const r of actuales) {
       const bad = view.mode === "luz" ? !r.luz : view.mode === "agua" ? !r.agua : view.mode === "senal" ? lvl(r) === 0 : !r.luz;
       const mid = view.mode === "senal" && lvl(r) === 1;
       if (view.mode === "senal" && view.op && r.operadora !== view.op) continue;
@@ -415,14 +448,14 @@ function renderMap() {
       L.circleMarker([r.lat + j * 0.0008, r.lng - j * 0.0008], { radius: 4, weight: 1, color: "#fff", fillColor: bad ? COL.bad : mid ? COL.mid : COL.ok, fillOpacity: 0.95, interactive: false }).addTo(ptsLayer);
     }
   }
-  if (popupFeat) map.closePopup();
 }
 function renderLegend() {
   const t = { general: "Estado general", luz: "Sin luz", agua: "Sin agua", senal: view.op ? "Problemas de señal " + view.op : "Problemas de señal" }[view.mode];
   const r = view.mode === "general"
     ? [["bad", "Crítico"], ["mid", "Complicado"], ["ok", "Mayormente bien"]]
     : [["bad", "60% o más"], ["mid", "30 a 59%"], ["ok", "Menos de 30%"]];
-  const est = view.bar || view.pts ? `<b>${esc(t)}</b>${r.map(([c, l]) => `<div><i style="background:${COL[c]}"></i>${l}</div>`).join("")}<div><i style="background:${COL.nd}"></i>Menos de ${MIN} reportes</div>` : "";
+  const est = (view.bar ? `<b>${esc(t)} · estimado</b>${r.map(([c, l]) => `<div><i style="background:${COL[c]}"></i>${l}</div>`).join("")}<div><i style="background:${COL.nd}"></i>Sin evidencia reciente suficiente</div>` : "")
+    + (view.pts ? '<div>Puntos: reportes individuales</div>' : "");
   const arb = typeof arbOn !== "undefined" && arbOn
     ? `<b${est ? ' style="margin-top:6px"' : ""}>Árboles caídos</b>${[[1, "En la vereda"], [2, "Ocupa un carril"], [3, "Corta el paso"], [4, "Sobre cables ⚡"]].map(([v, l]) => `<div><i class="ar" style="border-color:${ARB_COL[v]}"></i>${l}</div>`).join("")}` : "";
   $("#legend").innerHTML = est + arb;
@@ -451,7 +484,7 @@ function renderList(forzar) {
   const sinLuz = inAsu.length ? inAsu.filter((r) => !r.luz).length / inAsu.length : null;
   $("#stats").innerHTML = `
     <div class="stat"><b>${fmt(all.length)}</b><span>vecinos con reporte (${perShort()})</span></div>
-    <div class="stat"><b style="color:${COL.bad}">${red}</b><span>barrios en rojo</span></div>
+    <div class="stat"><b style="color:${COL.bad}">${red}</b><span>barrios en rojo (estimado)</span></div>
     <div class="stat"><b>${sinLuz == null ? "–" : pct(sinLuz)}</b><span>vecinos sin luz</span></div>`;
   const q = $("#q").value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
   const match = (id) => !q || nomB(BY_ID[id]).toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").includes(q);
@@ -459,11 +492,11 @@ function renderList(forzar) {
     const a = AGG[id], v = value(a), f = BY_ID[id];
     const b = (lbl, x) => `<div style="white-space:nowrap">${lbl} ${a.n ? pct(x / a.n) : "–"}<div class="bar"><i style="width:${a.n ? (x / a.n) * 100 : 0}%"></i></div></div>`;
     return `<li><button data-id="${esc(id)}"><span class="sw" style="background:${colorFor(v)}"></span><span class="nm">${esc(nomB(f))}</span><span class="n">${a.n} rep.${ABB[id] ? ` · <span class="na" style="color:${ABB[id].graves ? COL.bad : "inherit"}">${ABB[id].cuadras} árbol${ABB[id].cuadras > 1 ? "es" : ""} conf.</span>` : ""}</span>
-      ${a.n ? `<span class="bars">${b("Sin luz", a.luz0)}${b("Sin agua", a.agua0)}${b("Mala señal", a.sen0 + 0.5 * a.sen1)}</span>` : ""}</button></li>`;
+      ${a.n ? `<span class="bars" aria-label="Porcentajes sin ponderar">${b("Sin luz", a.luz0)}${b("Sin agua", a.agua0)}${b("Mala señal", a.sen0 + 0.5 * a.sen1)}</span>` : ""}</button></li>`;
   };
-  $("#rk").innerHTML = withData.filter(match).map(item).join("") || `<li style="padding:14px 2px;color:var(--mut)">${q ? "Ningún barrio con datos coincide." : "Todavía no hay barrios con " + MIN + " o más reportes. ¡Reportá y compartí el link!"}</li>`;
+  $("#rk").innerHTML = withData.filter(match).map(item).join("") || `<li style="padding:14px 2px;color:var(--mut)">${q ? "Ningún barrio con datos coincide." : "Todavía no hay barrios con evidencia reciente suficiente. ¡Reportá y compartí el link!"}</li>`;
   const nd = view.col ? [] : ids.filter((id) => value(AGG[id]) == null && match(id)).sort((x, y) => (view.sort === "n" ? AGG[y].n - AGG[x].n : 0) || nm(x).localeCompare(nm(y), "es"));
-  $("#ndH").textContent = nd.length ? "Con pocos o ningún reporte (" + nd.length + ")" : "";
+  $("#ndH").textContent = nd.length ? "Sin evidencia reciente suficiente (" + nd.length + ")" : "";
   $("#rkNd").innerHTML = nd.map(item).join("");
 }
 // gráficos de torta: estado de toda la ciudad en el período elegido
@@ -687,6 +720,28 @@ let rt = null;
 function scheduleRender() { clearTimeout(rt); rt = setTimeout(render, 250); }
 function render() { AGG = aggregate(); renderMap(); renderLegend(); renderList(); renderLive(); clearTimeout(nudgeT); nudgeT = setTimeout(() => { try { nudgeCheck(); } catch (e) {} }, 4000); }
 let nudgeT = null;
+
+// Refresco local: la antigüedad puede apagar el color sin que llegue otro reporte.
+function actualizarVigencia() {
+  if (document.visibilityState !== "visible") return;
+  const anterior = AGG;
+  AGG = aggregate();
+  const cambios = Object.keys(AGG).some((id) => {
+    const a = AGG[id], b = anterior[id], v = value(a), antes = value(b);
+    return a.n !== b.n || colorFor(v) !== colorFor(antes);
+  });
+  renderBarrioColors();
+  if (view.pts && current().length !== actualesEnMapa) renderReportPoints();
+  if (popupFeat && barrioPopup) barrioPopup.setContent(popupHtml(popupFeat));
+  if (cambios && $("#sheetList").classList.contains("show")) {
+    const fila = document.activeElement?.closest("#rk button[data-id], #rkNd button[data-id]");
+    renderList();
+    if (fila) {
+      const nueva = $$("#rk button[data-id], #rkNd button[data-id]").find((b) => b.dataset.id === fila.dataset.id);
+      (nueva || $("#q")).focus({ preventScroll: true });
+    }
+  }
+}
 
 /* ---------- filtros ---------- */
 $("#ops").innerHTML = ['<button class="chip sm" data-op="" aria-pressed="true">Todas</button>', ...OPS.map((o) => `<button class="chip sm" data-op="${esc(o)}" aria-pressed="false">${opDot(o)}${esc(o)}</button>`)].join("");
@@ -1352,7 +1407,7 @@ function reportRow(r) {
     horas_sin_luz: r.sin_luz_desde && !r.luz ? Math.max(0, Math.round((new Date(r.created_at) - new Date(r.sin_luz_desde)) / 3.6e6)) : "", agua: yn(r.agua), senal: LVL[lvl(r)], operadora: r.operadora || "", reportante: pseudo(r.device_id) };
 }
 function barrioRow(f) {
-  const a = AGG[f.properties.id], v = value(a), p = f.properties;
+  const a = AGG[f.properties.id], p = f.properties;
   const o = {};
   for (const op of OPS) { const x = a.ops[op], k = op.toLowerCase(); o[k + "_buena"] = x ? x.l[2] : 0; o[k + "_va_y_viene"] = x ? x.l[1] : 0; o[k + "_sin_senal"] = x ? x.l[0] : 0; }
   return { barrio_codigo: p.id, ciudad: p.ciudad || "Asunción", barrio: p.nombre, poblacion_2022: p.pob ?? "", viviendas_2022: p.viv ?? "", reportes: a.n,
@@ -1541,6 +1596,8 @@ setInterval(() => {
 setInterval(() => { if (document.visibilityState === "visible") loadStats(); }, 5 * 60000);
 setInterval(() => { if (!DEMO && POLL && document.visibilityState === "visible") loadPuntos(); }, 5 * 60000);
 renderClock(); setInterval(renderClock, 60000); updateDock();
+setInterval(actualizarVigencia, VIGENCIA.REFRESCO_SEG * 1000);
+document.addEventListener("visibilitychange", actualizarVigencia);
 // respaldo por si el canal en vivo se corta: recarga cada 2 minutos
 setInterval(renderLive, 60000);
 setInterval(() => { try { nudgeCheck(); } catch (e) {} }, 5 * 60000);

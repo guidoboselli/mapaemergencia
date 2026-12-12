@@ -30,7 +30,7 @@ const hoursSince = (iso) => (Date.now() - new Date(iso).getTime()) / 3.6e6;
 const median = (a) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
 };
 function ago(iso) {
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -138,7 +138,22 @@ const Demo = {
   pk: "sb_demo_puntos", vk: "sb_demo_votos",
   async loadPuntos() { return { puntos: ls.get(this.pk, []), votos: ls.get(this.vk, []) }; },
   async insertPunto(p) { const row = { ...p, id: Date.now(), created_at: new Date().toISOString() }; ls.set(this.pk, [...ls.get(this.pk, []), row]); return row; },
+  // confirmaciones de árboles: "sigue ahí" / "ya lo levantaron" (idea de @oscarnortiz, PR #6)
+  async loadVotosArb() {
+    if (votosArbOff) return [];
+    const since = new Date(Date.now() - 48 * 3600e3).toISOString();
+    const { data, error } = await sb.from("arboles_votos").select("zona,sigue,device_id,created_at").gte("created_at", since).limit(20000);
+    if (error) { votosArbOff = true; return []; }
+    return data;
+  },
+  async insertVotoArb(v) {
+    const { error } = await sb.from("arboles_votos").insert(v);
+    if (error) throw new Error(/Ya marcaste|Esperá un minuto/.test(error.message || "") ? error.message.replace(/^.*?(Ya marcaste|Esperá un minuto)/, "$1") + "." : "No se pudo guardar. Probá de nuevo.");
+    return { ...v, created_at: new Date().toISOString() };
+  },
   async insertVoto(v) { const row = { ...v, id: Date.now(), created_at: new Date().toISOString() }; ls.set(this.vk, [...ls.get(this.vk, []), row]); return row; },
+  async loadVotosArb() { return ls.get("sb_demo_arbv", []); },
+  async insertVotoArb(v) { const row = { ...v, created_at: new Date().toISOString() }; ls.set("sb_demo_arbv", [...ls.get("sb_demo_arbv", []), row]); return row; },
   async loadCambios() { return computeCambios(this.all()); },
   async stats() {
     const all = this.all(), h = Date.now() - 3600e3;
@@ -146,7 +161,7 @@ const Demo = {
   }
 };
 
-let sb = null, statsRapidas = true, cambiosRapidos = true;
+let sb = null, statsRapidas = true, cambiosRapidos = true, votosArbOff = false;
 const Supa = {
   async load() {
     const h = Math.max(3, view.hours); loadedH = h;
@@ -383,25 +398,36 @@ function popupHtml(f) {
   const hrow = crow + (a.hmed != null ? `<tr><td>Sin luz desde el corte</td><td>${a.hrs.length} vecinos</td></tr>` : "") +
     (a.rec ? `<tr><td>Volvió y se cortó otra vez</td><td>${a.rec} vecino${a.rec > 1 ? "s" : ""}</td></tr>` : "");
   return `<div class="pp"><h3>${esc(nomB(f))}</h3>
-    <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : "Sin reportes en " + perTxt()}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}</div>
+    <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : "Sin reportes en " + perTxt()}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}${a.n && frescura(a) === 2 ? " · color tenue: sin reportes nuevos hace más de 3 h" : ""}</div>
     ${a.n ? `<table>${rows.map(([t, x, n]) => `<tr><td>${t}</td><td>${pct(x / n)} (${x}/${n})</td></tr>`).join("")}${hrow}${opRows}</table>` : ""}
   </div>`;
 }
-let popupFeat = null;
+// el recuadro del barrio queda abierto cuando llegan reportes nuevos: se actualiza su contenido
+// (idea y solución de @curcov, PR #1)
+let popupFeat = null, popupB = null;
 function openPopup(f, latlng) {
   loadCambios();
-  popupFeat = f;
-  L.popup({ maxWidth: 280, maxHeight: Math.max(220, Math.round(innerHeight * 0.55)), autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
+  const p = L.popup({ maxWidth: 280, maxHeight: Math.max(220, Math.round(innerHeight * 0.55)), autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
     .setLatLng(latlng || layer.getLayers().find((l) => l.feature === f).getBounds().getCenter())
-    .setContent(popupHtml(f)).openOn(map);
+    .setContent(popupHtml(f));
+  p.openOn(map);   // cierra el anterior (y dispara su popupclose) antes de registrar este
+  popupFeat = f; popupB = p;
 }
 map.on("popupopen", () => $("#legend").classList.add("hide"));
-map.on("popupclose", () => { popupFeat = null; $("#legend").classList.remove("hide"); });
+map.on("popupclose", (e) => { if (e.popup === popupB) { popupFeat = null; popupB = null; } $("#legend").classList.remove("hide"); });
 
+// frescura (idea de @mkipp77-lab, PR #10): el color es más fuerte cuanto más reciente es el último reporte del barrio.
+// No cambia ningún porcentaje: solo la intensidad. Fuerte: última hora · medio: 1 a 3 h · tenue: más de 3 h.
+const FRESCO = [1, 0.62, 0.36];
+function frescura(a) {
+  if (!a || !a.last) return 0;
+  const h = (Date.now() - Date.parse(a.last)) / 3600e3;
+  return h < 1 ? 0 : h < 3 ? 1 : 2;
+}
 function renderMap() {
   const fade = typeof arbOn !== "undefined" && arbOn ? 0.35 : 1;
   layer.setStyle((f) => view.bar
-    ? { fillColor: colorFor(value(AGG[f.properties.id])), fillOpacity: (value(AGG[f.properties.id]) == null ? 0.25 : 0.62) * fade, opacity: 1 }
+    ? { fillColor: colorFor(value(AGG[f.properties.id])), fillOpacity: (value(AGG[f.properties.id]) == null ? 0.25 : 0.68 * FRESCO[frescura(AGG[f.properties.id])]) * fade, opacity: 1 }
     : { fillOpacity: 0, opacity: 0.35 });
   renderLegend();
   ptsLayer.clearLayers();
@@ -415,14 +441,14 @@ function renderMap() {
       L.circleMarker([r.lat + j * 0.0008, r.lng - j * 0.0008], { radius: 4, weight: 1, color: "#fff", fillColor: bad ? COL.bad : mid ? COL.mid : COL.ok, fillOpacity: 0.95, interactive: false }).addTo(ptsLayer);
     }
   }
-  if (popupFeat) map.closePopup();
+  if (popupB && popupFeat) { const h = popupHtml(popupFeat); if (h !== popupB.getContent()) popupB.setContent(h); }
 }
 function renderLegend() {
   const t = { general: "Estado general", luz: "Sin luz", agua: "Sin agua", senal: view.op ? "Problemas de señal " + view.op : "Problemas de señal" }[view.mode];
   const r = view.mode === "general"
     ? [["bad", "Crítico"], ["mid", "Complicado"], ["ok", "Mayormente bien"]]
     : [["bad", "60% o más"], ["mid", "30 a 59%"], ["ok", "Menos de 30%"]];
-  const est = view.bar || view.pts ? `<b>${esc(t)}</b>${r.map(([c, l]) => `<div><i style="background:${COL[c]}"></i>${l}</div>`).join("")}<div><i style="background:${COL.nd}"></i>Menos de ${MIN} reportes</div>` : "";
+  const est = view.bar || view.pts ? `<b>${esc(t)}</b>${r.map(([c, l]) => `<div><i style="background:${COL[c]}"></i>${l}</div>`).join("")}<div><i style="background:${COL.nd}"></i>Menos de ${MIN} reportes</div>${view.bar ? `<div class="frl"><span>${FRESCO.map((o) => `<i style="background:${COL.mid};opacity:${o}"></i>`).join("")}</span>Más fuerte = más reciente</div><small class="frs">Fuerte: última hora · tenue: más de 3 h</small>` : ""}` : "";
   const arb = typeof arbOn !== "undefined" && arbOn
     ? `<b${est ? ' style="margin-top:6px"' : ""}>Árboles caídos</b>${[[1, "En la vereda"], [2, "Ocupa un carril"], [3, "Corta el paso"], [4, "Sobre cables ⚡"]].map(([v, l]) => `<div><i class="ar" style="border-color:${ARB_COL[v]}"></i>${l}</div>`).join("")}` : "";
   $("#legend").innerHTML = est + arb;
@@ -599,7 +625,7 @@ async function compartirResumen() {
 function arbolPorBarrio() {
   const by = {};
   // solo puntos confirmados: 2 o más vecinos reportaron un árbol en la misma zona de ~100 m
-  for (const c of arbolCells()) { if (c.n < 2 || !BY_ID[c.barrio_id]) continue; const o = by[c.barrio_id] || (by[c.barrio_id] = { id: c.barrio_id, cuadras: 0, graves: 0, cables: 0 }); o.cuadras++; if (c.max >= 3) o.graves++; if (c.max === 4) o.cables++; }
+  for (const c of arbolCells()) { if (!c.conf || !BY_ID[c.barrio_id]) continue; const o = by[c.barrio_id] || (by[c.barrio_id] = { id: c.barrio_id, cuadras: 0, graves: 0, cables: 0 }); o.cuadras++; if (c.max >= 3) o.graves++; if (c.max === 4) o.cables++; }
   return by;
 }
 function arbolCells() {
@@ -616,8 +642,23 @@ function arbolCells() {
     if (r.foto && !c.fotos.includes(r.foto)) { c.fotos.push(r.foto); c.fotoT[r.foto] = r.created_at; }
     if (r.created_at > c.last) c.last = r.created_at;
   }
-  return Object.values(cells);
+  // confirmaciones de otros vecinos, posteriores al último reporte de la zona
+  const byZ = {};
+  for (const v of VARB) (byZ[v.zona] || (byZ[v.zona] = [])).push(v);
+  const out = Object.values(cells);
+  for (const c of out) {
+    const tl = Date.parse(c.last), si = new Set(), le = new Set();
+    let ultLev = 0;
+    for (const v of byZ[c.k] || []) { const t = Date.parse(v.created_at); if (t <= tl) continue; (v.sigue ? si : le).add(v.device_id); if (!v.sigue) ultLev = Math.max(ultLev, t); }
+    c.sigue = si.size; c.lev = le.size;
+    c.levantado = c.lev >= 2 && c.lev > c.sigue;               // 2 vecinos distintos dicen que ya no está
+    c.levReciente = c.levantado && Date.now() - ultLev < 24 * 3600e3; c.ultLev = ultLev;
+    c.conf = !c.levantado && (c.n >= 2 || (c.n >= 1 && c.sigue >= 1));   // 2 reportes, o reporte + "sigue ahí"
+  }
+  return out;
 }
+let VARB = [];
+async function loadVotosArb() { try { VARB = (await store.loadVotosArb()) || []; renderArboles(); renderArbRes(); renderList(); } catch (e) { console.error(e); } }
 const arbLayer = L.layerGroup();
 let arbOn = false;
 const TREE_SVG = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="6" r="5" fill="#2f7d32"/><rect x="7" y="9" width="2" height="6" rx="1" fill="#6d4c2f"/></svg>';
@@ -628,33 +669,58 @@ const ARB_MK = {};
 function renderArboles() {
   arbLayer.clearLayers(); for (const k in ARB_MK) delete ARB_MK[k];
   if (!arbOn) return;
+  const yaVote = ls.get("sb_varb", {});
   for (const c of arbolCells().sort((a, b) => a.max - b.max)) {
+    if (c.levantado && !c.levReciente) continue;              // levantado hace más de 24 h: no se muestra
     const f = BY_ID[c.barrio_id];
     const det = [4, 3, 2, 1].filter((v) => c.lv[v]).map((v) => `${c.lv[v]} ${ARB[v].toLowerCase()}`).join(" · ");
     const fotos = c.fotos.slice(-3).map(fotoUrl).filter(Boolean).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto del árbol caído" loading="lazy"></a>`).join("");
-    ARB_MK[c.k] = L.marker([c.lat, c.lng], { zIndexOffset: c.max * 100, icon: L.divIcon({ className: "", html: `<div class="arb-m" style="border-color:${ARB_COL[c.max]}">${TREE_SVG}${c.max === 4 ? `<i class="bolt">${BOLT_SVG}</i>` : ""}${c.n > 1 ? `<b>${c.n}</b>` : ""}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }) })
-      .bindPopup(`<div class="pp"><h3>Árbol caído · <span style="color:${ARB_COL[c.max]}">${esc(ARB[c.max].toLowerCase())}</span></h3><div class="m">${f ? esc(nomB(f)) : "Gran Asunción"} · último reporte ${ago(c.last)}</div>
-        <div>Reportado por ${c.n} vecino${c.n > 1 ? "s" : ""}: ${esc(det)}.</div>
+    const votos = c.sigue || c.lev ? `<div class="m" style="margin-top:4px">${c.sigue ? `${c.sigue} vecino${c.sigue > 1 ? "s" : ""} confirm${c.sigue > 1 ? "an" : "a"} que sigue ahí` : ""}${c.sigue && c.lev ? " · " : ""}${c.lev ? `${c.lev} dice${c.lev > 1 ? "n" : ""} que ya lo levantaron` : ""}</div>` : "";
+    const yv = yaVote[c.k] && Date.now() - yaVote[c.k] < 6 * 3600e3;
+    const botones = yv ? `<div class="m arbv-ok">Gracias, ya marcaste este árbol.</div>` : `<div class="arbv"><button data-av="1" data-z="${esc(c.k)}">Sigue ahí</button><button data-av="0" data-z="${esc(c.k)}">Ya lo levantaron</button></div>`;
+    ARB_MK[c.k] = L.marker([c.lat, c.lng], { zIndexOffset: c.levantado ? -100 : c.max * 100, icon: L.divIcon({ className: "", html: c.levantado
+        ? `<div class="arb-m lev">${TREE_SVG}<i class="chk">✓</i></div>`
+        : `<div class="arb-m" style="border-color:${ARB_COL[c.max]}">${TREE_SVG}${c.max === 4 ? `<i class="bolt">${BOLT_SVG}</i>` : ""}${c.n > 1 ? `<b>${c.n}</b>` : ""}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }) })
+      .bindPopup(c.levantado
+        ? `<div class="pp"><h3 style="color:#1f9d55">✓ Árbol levantado</h3><div class="m">${f ? esc(nomB(f)) : "Gran Asunción"}</div><div>${c.lev} vecinos confirmaron que ya no está. ¡Buena noticia!</div>${votos}${yv ? "" : `<div class="arbv"><button data-av="1" data-z="${esc(c.k)}">Sigue ahí</button></div>`}</div>`
+        : `<div class="pp"><h3>Árbol caído · <span style="color:${ARB_COL[c.max]}">${esc(ARB[c.max].toLowerCase())}</span></h3><div class="m">${f ? esc(nomB(f)) : "Gran Asunción"} · último reporte ${ago(c.last)}</div>
+        <div>Reportado por ${c.n} vecino${c.n > 1 ? "s" : ""}: ${esc(det)}.</div>${votos}${botones}
         ${fotos ? `<div class="pfotos">${fotos}</div>` : ""}
         <div class="m" style="margin-top:6px">${c.exacto ? "Ubicación marcada por un vecino." : "Ubicación aproximada (cuadra)."}</div></div>`, { maxWidth: 280, autoPanPaddingTopLeft: [10, TOPPAD] }).addTo(arbLayer);
   }
 }
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-av]"); if (!b) return;
+  const z = b.dataset.z, sigue = b.dataset.av === "1";
+  b.closest(".arbv").querySelectorAll("button").forEach((x) => (x.disabled = true));
+  try {
+    const row = await store.insertVotoArb({ device_id: deviceId, zona: z, sigue });
+    VARB.push({ ...row, device_id: deviceId });
+    const yv = ls.get("sb_varb", {}); yv[z] = Date.now(); ls.set("sb_varb", yv);
+    map.closePopup(); renderArboles(); renderArbRes(); renderList();
+    setTimeout(() => { const m = ARB_MK[z]; if (m) m.openPopup(); }, 150);
+  } catch (x) {
+    const box = b.closest(".arbv"); box.querySelectorAll("button").forEach((y) => (y.disabled = false));
+    box.insertAdjacentHTML("afterend", `<div class="m" style="color:#d7263d">${esc(x.message || "No se pudo guardar.")}</div>`);
+  }
+});
 function setArb(on) {
   arbOn = on; arbOn ? arbLayer.addTo(map) : arbLayer.remove();
+  if (arbOn && !VARB.length) loadVotosArb();
   const ch = $("#arbChip"); if (ch) ch.setAttribute("aria-pressed", arbOn);
   renderArboles(); renderArbRes(); renderMap(); saveCapas();
 }
 function renderArbRes() {
   const el = $("#arbRes"); if (!el || !ARBOL_ON) { if (el) el.hidden = true; return; }
-  const todas = arbolCells(), cs = todas.filter((c) => c.n >= 2), cnt = (v) => cs.filter((c) => c.max === v).length;
+  const todas = arbolCells(), cs = todas.filter((c) => c.conf), levOk = todas.filter((c) => c.levReciente).length, cnt = (v) => cs.filter((c) => c.max === v).length;
   const lev = CAMBIOS.filter((c) => c.servicio === "arbol" && Date.now() - new Date(c.created_at) < view.hours * 3600e3).length;
   el.hidden = false;
   const top = Object.values(arbolPorBarrio()).sort((a, b) => b.graves - a.graves || b.cuadras - a.cuadras).slice(0, 8);
-  const rank = top.length ? `<table class="arbt"><thead><tr><th>Barrio</th><th>Confirmados</th><th>Urgentes*</th></tr></thead><tbody>${top.map((o) => `<tr data-id="${esc(o.id)}"><td>${esc(nomB(BY_ID[o.id]))}</td><td>${o.cuadras}</td><td style="color:${o.graves ? COL.bad : "inherit"}">${o.graves}</td></tr>`).join("")}</tbody></table><small class="pcl">Confirmados: puntos de ~100 m donde 2 o más vecinos reportaron un árbol. *Cortan todo el paso o están sobre cables. Tocá un barrio para verlo en el mapa.</small>` : "";
+  const rank = top.length ? `<table class="arbt"><thead><tr><th>Barrio</th><th>Confirmados</th><th>Urgentes*</th></tr></thead><tbody>${top.map((o) => `<tr data-id="${esc(o.id)}"><td>${esc(nomB(BY_ID[o.id]))}</td><td>${o.cuadras}</td><td style="color:${o.graves ? COL.bad : "inherit"}">${o.graves}</td></tr>`).join("")}</tbody></table><small class="pcl">Confirmados: puntos de ~100 m con 2 reportes, o 1 reporte y otro vecino que confirmó que sigue ahí. *Cortan todo el paso o están sobre cables. Tocá un barrio para verlo en el mapa.</small>` : "";
   const fotos = todas.flatMap((c) => c.fotos.map((f) => ({ f, t: c.fotoT[f] || c.last, c }))).sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, 8)
     .map((x) => ({ ...x, u: fotoUrl(x.f) })).filter((x) => x.u);
   const gal = fotos.length ? `<div class="gal-h">Fotos recientes</div><div class="gal">${fotos.map((x) => `<button data-k="${esc(x.c.k)}" style="border-color:${ARB_COL[x.c.max]}" aria-label="Ver árbol en el mapa"><img src="${esc(x.u)}" alt="Árbol caído" loading="lazy"></button>`).join("")}</div>` : "";
-  el.innerHTML = `<b>Árboles caídos · ${perTxt()}</b><p class="pe">${STATS && STATS.arb_conf != null ? `En toda la ciudad hay <b>${fmt(STATS.arb_conf)}</b> puntos con árboles caídos confirmados por 2 o más vecinos (<a href="informe.html" target="_blank" rel="noopener">informe en vivo</a>). ` : ""}${cs.length ? `En ${perTxt()}: <b>${fmt(cs.length)}</b> puntos confirmados, <b style="color:${COL.bad}">${fmt(cnt(4))}</b> sobre cables, <b style="color:${COL.bad}">${fmt(cnt(3))}</b> cortan el paso, <b>${fmt(cnt(2))}</b> ocupan un carril y <b>${fmt(cnt(1))}</b> en la vereda.` : `En ${perTxt()} todavía no hay puntos confirmados por 2 o más vecinos.`}${todas.length > cs.length ? ` En el mapa se ven también ${fmt(todas.length - cs.length)} puntos con un solo reporte.` : ""}${lev ? ` <span style="color:${COL.ok}">▲ ${fmt(lev)} levantados</span>.` : ""} <button class="lk" id="arbVer">${arbOn ? "Ocultar del mapa" : "Ver en el mapa"}</button></p>${rank}${gal}`;
+  el.innerHTML = `<b>Árboles caídos · ${perTxt()}</b><p class="pe">${STATS && STATS.arb_conf != null ? `En toda la ciudad hay <b>${fmt(STATS.arb_conf)}</b> puntos con árboles caídos confirmados por 2 o más vecinos (<a href="informe.html" target="_blank" rel="noopener">informe en vivo</a>). ` : ""}${cs.length ? `En ${perTxt()}: <b>${fmt(cs.length)}</b> puntos confirmados, <b style="color:${COL.bad}">${fmt(cnt(4))}</b> sobre cables, <b style="color:${COL.bad}">${fmt(cnt(3))}</b> cortan el paso, <b>${fmt(cnt(2))}</b> ocupan un carril y <b>${fmt(cnt(1))}</b> en la vereda.` : `En ${perTxt()} todavía no hay puntos confirmados por 2 o más vecinos.`}${todas.length > cs.length + levOk ? ` En el mapa se ven también ${fmt(todas.length - cs.length - levOk)} puntos con un solo reporte.` : ""}${levOk ? ` <span style="color:${COL.ok}">✓ ${fmt(levOk)} levantados según los vecinos</span>.` : ""} <button class="lk" id="arbVer">${arbOn ? "Ocultar del mapa" : "Ver en el mapa"}</button></p>${rank}${gal}`;
 }
 document.addEventListener("click", (e) => {
   if (e.target.closest("#arbVer")) { setArb(!arbOn); if (arbOn) closeSheets(); }
@@ -671,26 +737,20 @@ function renderProgreso() {
   const cut = Date.now() - view.hours * 3600e3;
   const rec = CAMBIOS.filter((c) => new Date(c.created_at).getTime() >= cut);
   const n = (sv, cb) => rec.filter((c) => c.servicio === sv && c.cambio === cb).length;
-  if (!rec.length) { el.innerHTML = `<b>Progreso · ${perTxt()}</b><p class="pe">Todavía no hay cambios de estado. Aparecen cuando un vecino actualiza su reporte (por ejemplo, «volvió la luz»).</p>`; return; }
-  const H = 12, h0 = new Date(); h0.setMinutes(0, 0, 0);
-  const cols = [];
-  for (let i = H - 1; i >= 0; i--) {
-    const a = h0.getTime() - i * 3600e3, b = a + 3600e3;
-    const inH = CAMBIOS.filter((c) => { const t = new Date(c.created_at).getTime(); return c.servicio === "luz" && t >= a && t < b; });
-    cols.push({ h: new Date(a).getHours(), up: inH.filter((c) => c.cambio === "volvio").length, dn: inH.filter((c) => c.cambio === "se_corto").length });
+  const arbVot = ARBOL_ON ? arbolCells().filter((c) => c.levantado && c.ultLev >= cut).length : 0;
+  const luzV = n("luz", "volvio"), aguaV = n("agua", "volvio"), senV = n("senal", "mejoro"), arbL = n("arbol", "levantado") + arbVot, luzC = n("luz", "se_corto");
+  if (!luzV && !aguaV && !senV && !arbL) {
+    el.innerHTML = `<b>Buenas noticias · ${perTxt()}</b><p class="pe">Todavía no hay cambios positivos en este período. Cuando vuelva la luz o el agua, actualizá tu reporte: así se ve el progreso.</p>`; return;
   }
-  const mx = Math.max(1, ...cols.map((c) => Math.max(c.up, c.dn)));
-  const bars = cols.map((c, i) => `<div class="pc" title="${c.h} h: ${c.up} volvió · ${c.dn} se cortó"><div class="pu"><i style="height:${(c.up / mx) * 100}%"></i></div><div class="pd"><i style="height:${(c.dn / mx) * 100}%"></i></div><span>${i % 3 === 2 || i === H - 1 ? c.h + "h" : ""}</span></div>`).join("");
   const net = {};
   for (const c of rec) if (c.servicio === "luz" && BY_ID[c.barrio_id]) net[c.barrio_id] = (net[c.barrio_id] || 0) + (c.cambio === "volvio" ? 1 : -1);
-  const top = Object.entries(net).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  el.innerHTML = `<b>Progreso · ${perTxt()}</b>
-    <div class="pg"><div><span class="pl">Luz</span><span class="up">▲ ${fmt(n("luz", "volvio"))} volvió</span><span class="dn">▼ ${fmt(n("luz", "se_corto"))} se cortó</span></div>
-    <div><span class="pl">Agua</span><span class="up">▲ ${fmt(n("agua", "volvio"))} volvió</span><span class="dn">▼ ${fmt(n("agua", "se_corto"))} se cortó</span></div>
-    <div><span class="pl">Señal</span><span class="up">▲ ${fmt(n("senal", "mejoro"))} mejoró</span><span class="dn">▼ ${fmt(n("senal", "empeoro"))} empeoró</span></div></div>
-    <div class="pch" aria-label="Cambios de luz por hora, últimas 12 horas">${bars}</div>
-    <small class="pcl">Luz por hora (12 h): <i class="cd" style="background:#1f9d55"></i>volvió <i class="cd" style="background:#d7263d;margin-left:6px"></i>se cortó</small>
-    ${top.length ? `<div class="ptop">Barrios que más mejoran: ${top.map(([id, v]) => `<button data-id="${esc(id)}">${esc(nomB(BY_ID[id]))} <b>+${v}</b></button>`).join("")}</div>` : ""}`;
+  const top = Object.entries(net).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const otros = [aguaV && `▲ ${fmt(aguaV)} el agua`, senV && `▲ ${fmt(senV)} la señal`, arbL && `${fmt(arbL)} árbol${arbL > 1 ? "es" : ""} levantado${arbL > 1 ? "s" : ""}`].filter(Boolean);
+  el.innerHTML = `<b>Buenas noticias · ${perTxt()}</b>
+    <div class="bn"><span>▲ ${fmt(luzV)}</span> hogar${luzV === 1 ? "" : "es"} recuperaron la luz</div>
+    ${otros.length ? `<div class="bn2">${otros.join(" · ")}</div>` : ""}
+    ${top.length ? `<div class="ptop">Barrios que más mejoran: ${top.map(([id, v]) => `<button data-id="${esc(id)}">${esc(nomB(BY_ID[id]))} <b>+${v}</b></button>`).join("")}</div>` : ""}
+    ${luzC ? `<small class="pcl">En el mismo período, ${fmt(luzC)} hogar${luzC === 1 ? "" : "es"} volvieron a perder la luz.</small>` : ""}`;
 }
 $("#prog").addEventListener("click", onPickBarrio);
 $("#sort").addEventListener("change", (e) => { view.sort = e.target.value; renderList(); });
@@ -799,11 +859,15 @@ $("#desdeSel").addEventListener("click", (e) => { const b = e.target.closest("bu
 $("#opsel").innerHTML = OPS.map((o) => `<button data-o="${esc(o)}" aria-pressed="false" style="--opc:${OPC[o] || "var(--acc)"}">${opDot(o)}${esc(o)}</button>`).join("");
 function resetForm() {
   $("#formWrap").hidden = false; $("#doneWrap").hidden = true; $("#err").textContent = ""; $("#qmsg").textContent = "";
-  const mine = ls.get("sb_mine", null);
-  renderQuick(mine);
+  const mine0 = ls.get("sb_mine", null), rej = ls.get("sb_rechazado", null);
+  renderQuick(mine0);
+  const mine = rej && rej.row ? rej.row : mine0;
   form.desde = !mine || mine.luz ? null : mine.recorte ? "recorte" : mine.sin_luz_desde && CORTE && Math.abs(new Date(mine.sin_luz_desde) - CORTE) < 60000 ? "corte" : null;
+  if (rej && rej.row) $("#nota").value = rej.row.nota || "";
   if (mine) {
-    $("#prev").textContent = "Tu último reporte fue " + ago(mine.created_at) + ". Cargamos tus respuestas; cambiá lo que sea distinto.";
+    $("#prev").textContent = rej && rej.row
+      ? "Tu reporte de " + ago(new Date(rej.t).toISOString()) + " no se pudo enviar. Cargamos esas respuestas: revisalas y volvé a enviarlo."
+      : "Tu último reporte fue " + ago(mine.created_at) + ". Cargamos tus respuestas; cambiá lo que sea distinto.";
     Object.assign(form, { lat: mine.lat, lng: mine.lng, luz: mine.luz, agua: mine.agua, nivel: lvl(mine), operadora: OPS.includes(mine.operadora) ? mine.operadora : null, arbol: mine.arbol == null ? null : mine.arbol, aLat: mine.arbol_lat || null, aLng: mine.arbol_lng || null });
     form.barrio = barrioAt(mine.lat, mine.lng);
   } else $("#prev").textContent = "";
@@ -951,9 +1015,13 @@ function applyLocal(row) {
   trackChange(reports.get(deviceId), local);
   ls.set("sb_mine", local); upsert(local); render();
 }
+// Estados de envío y reporte rechazado recuperable: ideas de @mkipp77-lab (PR #8).
+const NO_GUARDA = "No hay conexión y tu teléfono no permitió guardarlo. No cierres esta página: tus respuestas siguen acá, probá de nuevo en un rato.";
+function encolar(row) { if (!ls.set("sb_pending", row)) { const e = new Error(NO_GUARDA); e.noGuarda = true; throw e; } }
 async function submit(row) {
+  ls.set("sb_rechazado", null);
   const since = Date.now() - ls.get("sb_last", 0);
-  if (since < GAP) { ls.set("sb_pending", row); applyLocal(row); schedule(GAP - since); return "wait"; }
+  if (since < GAP) { encolar(row); applyLocal(row); schedule(GAP - since); renderEnvio(); return "wait"; }
   try {
     const saved = await store.insert(row);
     ls.set("sb_last", Date.now()); ls.set("sb_pending", null);
@@ -961,8 +1029,8 @@ async function submit(row) {
     ls.set("sb_mine", saved); upsert(saved); render(); loadStats();
     return "sent";
   } catch (e) {
-    if (e.offline) { ls.set("sb_pending", row); applyLocal(row); schedule(30000); return "offline"; }
-    if (e.cooldown) { ls.set("sb_last", Date.now()); ls.set("sb_pending", row); applyLocal(row); schedule(GAP); return "wait"; }
+    if (e.offline) { encolar(row); applyLocal(row); schedule(30000); renderEnvio(); return "offline"; }
+    if (e.cooldown) { ls.set("sb_last", Date.now()); encolar(row); applyLocal(row); schedule(GAP); renderEnvio(); return "wait"; }
     throw e;
   }
 }
@@ -975,18 +1043,36 @@ async function retryPending() {
   retrying = true;
   try {
     const st = await submit(p);
-    if (st === "sent") { $("#liveTxt").textContent = "Tu actualización ya se envió."; $("#qmsg").textContent = "Enviado."; setTimeout(renderLive, 4000); }
-  } catch (e) { ls.set("sb_pending", null); } // rechazado por el servidor: no insistir
-  finally { retrying = false; }
+    if (st === "sent") { $("#liveTxt").textContent = "Tu reporte pendiente ya se envió."; $("#qmsg").textContent = "Enviado."; setTimeout(renderLive, 4000); }
+  } catch (e) {
+    // rechazado por el servidor: no insistir solo, pero guardar las respuestas para revisarlas y reenviarlas
+    ls.set("sb_pending", null);
+    ls.set("sb_rechazado", { row: p, msg: String(e.message || "").slice(0, 160), t: Date.now() });
+  } finally { retrying = false; renderEnvio(); }
 }
+function renderEnvio() {
+  const el = $("#envio"); if (!el) return;
+  const rej = ls.get("sb_rechazado", null), pen = ls.get("sb_pending", null);
+  if (rej && rej.row) {
+    el.className = "envio rej"; el.hidden = false;
+    el.innerHTML = `<span>Tu último reporte no se pudo enviar.</span><button type="button" id="envRev">Revisar y reintentar</button><button type="button" class="x" id="envX" aria-label="Descartar">×</button>`;
+  } else if (pen) {
+    el.className = "envio"; el.hidden = false;
+    el.innerHTML = `<span>Tu reporte está guardado en el teléfono y se envía solo cuando haya señal. Todavía no aparece para los demás.</span>`;
+  } else el.hidden = true;
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest("#envRev")) { resetForm(); openSheet("#sheetReport"); }
+  if (e.target.closest("#envX")) { ls.set("sb_rechazado", null); renderEnvio(); }
+});
 addEventListener("online", retryPending);
 setInterval(retryPending, 30000);
 function showDone(st) {
   $("#formWrap").hidden = true; $("#quick").hidden = true; $("#doneWrap").hidden = false;
-  $("#doneWrap h3").textContent = st === "offline" ? "Guardado en tu teléfono" : "¡Gracias! Reporte " + (st === "wait" ? "recibido" : "enviado");
+  $("#doneWrap h3").textContent = st === "offline" ? "Guardado en tu teléfono" : st === "wait" ? "Reporte pendiente" : "¡Gracias! Reporte enviado";
   $("#doneWrap p").textContent = st === "offline"
-    ? "No hay conexión ahora. Lo enviamos solo apenas vuelva la señal; dejá esta página abierta si podés."
-    : st === "wait" ? "Se envía en menos de un minuto (hay un límite de 1 reporte por minuto)."
+    ? "No hay conexión ahora. Se envía solo apenas vuelva la señal, mejor si dejás esta página abierta. Hasta entonces no aparece para los demás."
+    : st === "wait" ? "Se envía solo en menos de un minuto (hay un límite de 1 reporte por minuto)."
     : "Cuando cambie algo, tocá «Actualizar mi estado» y avisá con un toque que volvió la luz, el agua o la señal.";
   updateDock();
 }
@@ -1130,6 +1216,7 @@ $("#nudge").addEventListener("click", async (e) => {
   finally { $$("#nudge button[data-k]").forEach((x) => (x.disabled = false)); }
 });
 function updateDock() {
+  renderEnvio();
   const mine = ls.get("sb_mine", null);
   $("#openReport").lastChild.textContent = mine ? "Actualizar" : "Reportar";
 }
@@ -1322,7 +1409,7 @@ function renderInfo() {
     return `<li><span class="t">${esc(it.nombre)}${it.detalle ? `<small>${esc(it.detalle)}</small>` : ""}</span>${act}</li>`;
   }).join("")}</ul>`).join("");
   const tips = (C.CONSEJOS || []).length ? `<h3>Consejos durante el corte</h3><ul class="tips">${C.CONSEJOS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : "";
-  const about = `<div class="about"><b>Iniciativa ciudadana independiente</b>, no oficial. Reportes anónimos de vecinos, sin verificar. Código y datos abiertos. <b>Emergencias: 911.</b> <a href="terminos.html" target="_blank" rel="noopener">Términos y privacidad</a>${REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""}<span class="mas"><a href="informe.html" target="_blank" rel="noopener">Informe en vivo</a> · <a href="panel.html" target="_blank" rel="noopener">Panel técnico</a></span></div>`;
+  const about = `<div class="about"><b>Iniciativa ciudadana independiente</b>, no oficial. Reportes anónimos de vecinos, sin verificar. Código y datos abiertos. <b>Emergencias: 911.</b> <a href="terminos.html" target="_blank" rel="noopener">Términos y privacidad</a>${REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""}<span class="mas"><a href="informe.html" target="_blank" rel="noopener">Informe en vivo</a> · <a href="panel.html" target="_blank" rel="noopener">Panel técnico</a></span>${C.GRACIAS ? `<span class="mas gr">${esc(C.GRACIAS)}${REPO ? ` <a href="${esc(REPO.replace(/\/$/, ""))}/blob/main/CHANGELOG.md#gracias" target="_blank" rel="noopener">Ver aportes</a>` : ""}</span>` : ""}</div>`;
   const arbol = C.ARBOLES_WA ? `<button class="btn arbol" id="arbolBtn"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 20v-6M11 14c-4 0-6-2.5-6-5.2C5 6 7.6 3 11 3s6 3 6 5.8C17 11.5 15 14 11 14z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>¿Árbol caído? Avisá a la Municipalidad<small>Marcás el lugar y se abre WhatsApp con la ubicación</small></span></button>` : "";
   const nov = (C.NOVEDADES || []).slice(0, 2);
   const novs = nov.length ? `<div class="nov"><b>Novedades</b><ul>${nov.map((n) => `<li><span>${esc(n.fecha)}</span>${esc(n.texto)}</li>`).join("")}</ul>${REPO ? `<a href="${esc(REPO.replace(/\/$/, ""))}/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Ver todas las actualizaciones</a>` : ""}</div>` : "";

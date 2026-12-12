@@ -2,9 +2,31 @@
 
 Cambios del mapa, de lo más nuevo a lo más viejo.
 
+## Gracias
+
+Este mapa también se hizo con ideas de la comunidad. Varias propuestas llegaron por GitHub antes o al mismo tiempo que las hacíamos, y terminaron formando parte del mapa. Gracias a:
+
+- [@curcov](https://github.com/curcov): la solución para que el recuadro del barrio no se cierre solo, incorporada tal cual (#1), y la idea de sumar el Gran Asunción, que llegó en la v2.0 (#2).
+- [@oscarnortiz](https://github.com/oscarnortiz): las ideas de marcar árboles caídos con su ubicación exacta y de prender y apagar capas del mapa, y de que los vecinos confirmen si un árbol "sigue ahí" o "ya lo levantaron". Las tres hoy están en el mapa (#4, #5, #6).
+- [@juanpa27](https://github.com/juanpa27): la idea de sumar ciudades vecinas, empezando por Lambaré, y de ver los datos por ciudad, que llegó con el Gran Asunción (#3).
+- [@gomezag](https://github.com/gomezag): la idea de ver los reportes hora por hora, que hoy está en el informe en vivo (#7).
+- [@mkipp77-lab](https://github.com/mkipp77-lab): las ideas de recuperar un reporte que no se pudo enviar y de avisar con claridad en qué estado quedó cada envío (#8), y de destacar en el semáforo la información más reciente (#10). Las dos hoy están en el mapa.
+
+Y gracias a los miles de vecinos que reportaron y compartieron el link.
+
+## v2.1 · 12/12/2026
+- Árboles: al tocar un árbol en el mapa, cualquier vecino puede marcar "Sigue ahí" o "Ya lo levantaron" (idea de @oscarnortiz, #6). Un árbol cuenta como confirmado con 2 reportes, o con 1 reporte + 1 "sigue ahí". Cuando 2 vecinos dicen que ya lo levantaron, se muestra con ✓ durante 24 h y sale del conteo. Las mismas reglas valen en el mapa, el Resumen, el informe y los contadores.
+- Los árboles levantados también suman en "Buenas noticias" y en el informe en vivo.
+- Semáforo: el color de cada barrio es más fuerte cuanto más reciente es su último reporte (última hora, de 1 a 3 h, más de 3 h), explicado en la leyenda. No cambia ningún porcentaje (idea de @mkipp77-lab, #10).
+- Envíos: si el servidor rechaza un reporte que estaba en espera, ya no se pierde. Aparece "Revisar y reintentar" con las respuestas y el comentario cargados. Los avisos distinguen enviado, pendiente y guardado sin conexión, y avisan si el teléfono no pudo guardarlo (idea de @mkipp77-lab, #8).
+- Antiabuso: cada celular puede marcar un mismo árbol una vez cada 6 h, y como mucho 10 árboles por minuto.
+- Base de datos: `sql/instalar.sql` incluye la tabla `arboles_votos`.
+
 ## v2.0 · 12/12/2026
 Primeras 24 horas después del lanzamiento. El repositorio pasa a mostrar el estado actual: la base completa está en `sql/instalar.sql` y las consultas en `sql/consultas/`. Los parches anteriores quedan en el historial.
 
+- El recuadro de un barrio ya no se cierra solo cuando llegan reportes nuevos: se actualiza (solución de @curcov, PR #1).
+- **Buenas noticias:** el Resumen muestra en verde cuántos hogares recuperaron la luz y el agua, cuántos árboles se levantaron y los barrios que más mejoran. El informe suma la sección "Progreso" (24 h) con un gráfico por hora.
 - **Informe en vivo:** sección "Por ciudad" y rankings de barrios que incluyen el Gran Asunción. Los reportes que se habían guardado sin barrio quedaron ubicados en el suyo.
 - Info: sin novedades (están en el Resumen) y con links al informe en vivo y al panel técnico.
 - **Panel técnico** (`/panel.html`): uso del sitio y datos técnicos, separados del informe en vivo. El informe público queda enfocado en la situación de los vecinos.

@@ -8,6 +8,8 @@ Es una **iniciativa ciudadana**: no es un sitio oficial, no tiene fines de lucro
 
 Al 12 de diciembre de 2026, más de **25.000 vecinos** habían enviado unos **35.000 reportes**, con picos de más de **1.100 personas** conectadas al mismo tiempo. Las cifras actualizadas están en el [informe en vivo](https://mapaemergencia.org/informe.html), y los cambios del sitio en [CHANGELOG.md](CHANGELOG.md).
 
+¿Querés aportar? Mirá [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Cubre Asunción y 9 ciudades vecinas: Lambaré, Fernando de la Mora, Villa Elisa, Luque, San Lorenzo, Ñemby, Mariano Roque Alonso, San Antonio y Capiatá.
 
 ---
@@ -50,6 +52,6 @@ Son reportes de vecinos, **sin verificar**. Sirven para ver tendencias y ayudar 
 
 ## Contacto
 
-Desarrollado por [Guido Boselli](https://www.linkedin.com/in/guidoboselli/), con los reportes de miles de vecinos de Asunción.
+Desarrollado por [Guido Boselli](https://www.linkedin.com/in/guidoboselli/), con los reportes de miles de vecinos del Gran Asunción y las ideas de quienes colaboraron en GitHub: ver [Gracias](CHANGELOG.md#gracias).
 
 ¿Viste un error o tenés una sugerencia? Escribinos en [Issues](https://github.com/guidoboselli/mapaemergencia/issues).

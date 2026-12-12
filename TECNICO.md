@@ -113,6 +113,14 @@ Según `pg_stat_statements` del primer día, el 80% del tiempo de la base se iba
 - Los reportes viejos de esas ciudades se guardaron sin barrio. El mapa los ubica al cargarlos, con un índice por zonas de ~1 km, sin tocar la base. Los rankings del informe en vivo siguen usando el barrio guardado en la base, así que esos reportes viejos todavía no entran en ellos.
 - Rendimiento medido con 30 mil reportes y el procesador del celular simulado 4 veces más lento: carga en 2,1 s y repinta en ~75 ms. Para lograrlo, la lista de barrios se arma solo al abrirla y los nombres de barrio se crean solo con zoom 14 o más, para los barrios que están en pantalla.
 
+## Confirmación de árboles (v2.1, idea de @oscarnortiz)
+- Tabla `arboles_votos` (`zona` = lat,lng redondeados a 3 decimales, ~100 m; `sigue` true/false). anon solo puede insertar y leer esas columnas. Un trigger frena el mismo celular en la misma zona por 6 h y a más de 10 votos por minuto.
+- Solo cuentan los votos posteriores al último reporte de la zona. Levantado: 2 o más "ya lo levantaron" y más que los "sigue ahí". Confirmado: 2 reportes, o 1 reporte + 1 "sigue ahí". `informe_calcular()` aplica las mismas reglas (`confirmados`, `conf_niv`, `lev_votos`, `barrios_arb`, `stats.arb_conf`), igual que `arbolCells()` en app.js.
+
+## Frescura del semáforo y envíos (v2.1, ideas de @mkipp77-lab)
+- `frescura()` en app.js: según la edad del último reporte del barrio (menos de 1 h, de 1 a 3 h, más de 3 h), la opacidad del relleno se multiplica por 1, 0,62 o 0,36. Los porcentajes, el ranking, el informe y el CSV no cambian.
+- Cola de envío: `sb_pending` guarda el reporte pendiente. Si el servidor lo rechaza al reintentar, pasa a `sb_rechazado` y se muestra el aviso "Revisar y reintentar", que precarga el formulario. Si el navegador no puede guardar sin conexión, no se muestra éxito y el formulario conserva las respuestas.
+
 ## Panel técnico (parche 13)
 - `panel.html`: uso del sitio (personas en simultáneo, visitas, cuántas reportan), tipos de actualización, reportes por hora, árboles sin depurar y estado de la base. Es público pero no está enlazado desde el mapa.
 - `rpc/panel` devuelve el informe completo, con `uso` y `tecnico`. Lo técnico se recalcula como mucho cada 5 min (`panel_cache`). El `rpc/informe` público ya no incluye `uso`.

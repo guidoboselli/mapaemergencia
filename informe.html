@@ -35,7 +35,7 @@ h2{font-size:17px;margin:26px 0 4px}
 .kpi b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
 .kpi span{font-size:13px;color:var(--mut)}
 .kpi.acc{background:color-mix(in srgb,var(--acc) 13%,var(--bg))}.kpi.acc b{color:var(--acc)}
-.kpi.bad b{color:var(--bad)}
+.kpi.bad b{color:var(--bad)}.kpi.ok{background:color-mix(in srgb,var(--ok) 12%,var(--bg))}.kpi.ok b{color:var(--ok)}
 .sb{display:grid;grid-template-columns:62px 1fr;gap:8px;align-items:center;margin:8px 0}
 .sb>span{font-weight:600}
 .track{display:flex;height:32px;border-radius:6px;overflow:hidden;font-size:13px;font-weight:600}
@@ -82,7 +82,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     <ul>
       <li>Son reportes anónimos de vecinos, sin verificar. Cada "vecino" es un celular o navegador. "Actualizaciones" son las veces que un vecino volvió a confirmar o cambió su estado (incluye "sigo igual").</li>
       <li>Luz, agua y señal: último reporte de cada vecino en las últimas 24 h. La evolución muestra el % de reportes de cada hora.</li>
-      <li>Árboles: la cifra principal cuenta zonas de ~100 m donde 2 o más vecinos distintos reportaron un árbol caído. Los reportes sin depurar pueden repetir el mismo árbol y no se dan de baja solos cuando se levanta: solo si un vecino lo marca.</li>
+      <li>Árboles: la cifra principal cuenta zonas de ~100 m con un árbol reportado por 2 o más vecinos, o reportado por uno y confirmado por otro ("sigue ahí"). Sale del conteo cuando 2 vecinos confirman que ya lo levantaron. Los reportes sin depurar pueden repetir el mismo árbol y no se dan de baja solos cuando se levanta: solo si un vecino lo marca.</li>
     </ul>
     Se actualiza solo cada 5 minutos. Datos abiertos y código en <a id="repo" href="https://github.com/guidoboselli/mapaemergencia">GitHub</a>.
   </div>
@@ -188,7 +188,34 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
       if (abierto === rk) h += ranking(D, rk);
     }
     h += `<p class="sub" style="margin:2px 0 0">Tocá una barra para ver el ranking de barrios.</p>`;
-    h += `<p class="sub" style="margin-top:8px">La luz volvió en <b>${nf(D.luz_volvio)}</b> casos y se volvió a cortar en <b>${nf(D.recortes)}</b>.</p>`;
+    // progreso: cambios positivos de las últimas 24 h
+    if (CAMB && CAMB.length) {
+      const k = (sv, cb) => CAMB.filter((c) => c.servicio === sv && c.cambio === cb).length;
+      const luzV = k("luz", "volvio"), luzC = k("luz", "se_corto"), aguaV = k("agua", "volvio"), arbL = k("arbol", "levantado");
+      h += `<h2>Progreso · últimas 24 h</h2><p class="sub">Vecinos que actualizaron su reporte con buenas noticias</p>`;
+      h += `<div class="kpis k4"><div class="kpi ok"><b>▲ ${nf(luzV)}</b><span>recuperaron la luz</span></div><div class="kpi ok"><b>▲ ${nf(aguaV)}</b><span>recuperaron el agua</span></div><div class="kpi ok"><b>${nf(arbL)}</b><span>árboles levantados</span></div><div class="kpi"><b>▼ ${nf(luzC)}</b><span>volvieron a perder la luz</span></div></div>`;
+      // por hora: verde hacia arriba (volvió), rojo hacia abajo (se cortó)
+      const now = new Date(); now.setMinutes(0, 0, 0); const cols = [];
+      for (let i = 23; i >= 0; i--) {
+        const a = now.getTime() - i * 3600e3, b = a + 3600e3;
+        const inH = CAMB.filter((c) => { const t = Date.parse(c.created_at); return c.servicio === "luz" && t >= a && t < b; });
+        cols.push({ h: new Date(a).getHours(), up: inH.filter((c) => c.cambio === "volvio").length, dn: inH.filter((c) => c.cambio === "se_corto").length });
+      }
+      const mx = Math.max(1, ...cols.map((c) => Math.max(c.up, c.dn))), W = 420, H = 150, mid = 70, bw = (W - 30) / 24;
+      let g = `<line x1="24" x2="${W}" y1="${mid}" y2="${mid}" stroke="var(--line)"/>`;
+      cols.forEach((c, i) => {
+        const x = 26 + i * bw, hu = (c.up / mx) * 60, hd = (c.dn / mx) * 60;
+        if (c.up) g += `<rect x="${x}" y="${mid - hu}" width="${bw - 2}" height="${hu}" fill="var(--ok)" rx="1"><title>${c.h} h: ${c.up} recuperaron la luz</title></rect>`;
+        if (c.dn) g += `<rect x="${x}" y="${mid}" width="${bw - 2}" height="${hd}" fill="var(--badf)" rx="1"><title>${c.h} h: ${c.dn} la perdieron</title></rect>`;
+        if (i % 4 === 0) g += `<text x="${x + bw / 2}" y="${H - 4}" text-anchor="middle">${c.h}h</text>`;
+      });
+      g += `<text x="2" y="${mid - 48}">▲</text><text x="2" y="${mid + 56}">▼</text>`;
+      h += `<p class="sub" style="margin-top:12px">Luz por hora: verde = volvió · rojo = se cortó</p><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cambios de luz por hora">${g}</svg>`;
+      const net = {};
+      for (const c of CAMB) if (c.servicio === "luz" && NOMBRE[c.barrio_id]) net[c.barrio_id] = (net[c.barrio_id] || 0) + (c.cambio === "volvio" ? 1 : -1);
+      const top = Object.entries(net).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
+      if (top.length) h += `<div class="rk" style="margin-top:8px"><h3>Barrios que más mejoran</h3><ol>${top.map(([id, v]) => `<li><span>${esc(NOMBRE[id])}</span><span><b style="color:var(--ok)">+${nf(v)}</b><small>hogares con luz</small></span></li>`).join("")}</ol></div>`;
+    }
     // por ciudad (parche 14)
     const CI = (D.ciudades || []).filter((c) => c.n >= 3);
     if (CI.length > 1) {
@@ -231,7 +258,8 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     h += `<p class="sub" style="margin:2px 0 0">${abierto === "arb" ? "▲ Ocultar" : "▼ Tocá para ver"} los barrios con más árboles urgentes${A.conf_niv ? " confirmados" : ""}</p></div>`;
     if (abierto === "arb") h += ranking(D, "arb");
     if (CONF && A.conf_niv) h += `<p class="sub" style="margin-top:10px">Reportes vigentes sin depurar: ${nf(A.vigentes)}, en ${nf(A.cuadras)} zonas de ~100 m. Pueden repetir el mismo árbol o incluir árboles ya levantados.</p>`;
-    h += `<p class="sub" style="margin:14px 0 0">Los vecinos marcaron <b style="color:var(--ok)">${nf(A.levantados)}</b> árboles como levantados. Es un piso: muchos se levantan sin que nadie lo actualice en el mapa.</p>`;
+    const levTot = (A.levantados || 0) + (A.lev_votos || 0);
+    h += `<p class="sub" style="margin:14px 0 0">Los vecinos marcaron <b style="color:var(--ok)">${nf(levTot)}</b> árboles como levantados${A.lev_votos ? ` (${nf(A.lev_votos)} confirmados por 2 o más vecinos que pasaron por el lugar)` : ""}. Cualquier vecino puede confirmarlo desde el mapa, tocando el árbol.</p>`;
     if (A.fotos) h += `<p class="sub">${nf(A.fotos)} fotos de árboles subidas por vecinos.</p>`;
 
     $("#app").innerHTML = h;
@@ -242,16 +270,21 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
   $("#app").addEventListener("keydown", (e) => { const el = e.target.closest("[data-rk]"); if (el && last && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(el); } });
 
   /* ---------- datos ---------- */
-  let last = null, actualizado = null;
+  let last = null, actualizado = null, CAMB = null;
   async function cargar() {
     try {
       let D;
-      if (DEMO) D = demo();
+      if (DEMO) { D = demo(); CAMB = demoCambios(); }
       else {
         const r = await fetch(C.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/informe", {
           method: "POST", headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: "Bearer " + C.SUPABASE_ANON_KEY, "Content-Type": "application/json" }, body: "{}" });
         if (!r.ok) throw new Error("HTTP " + r.status);
         D = await r.json();
+        try {
+          const rc = await fetch(C.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/cambios_rapidos", {
+            method: "POST", headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: "Bearer " + C.SUPABASE_ANON_KEY, "Content-Type": "application/json" }, body: "{}" });
+          if (rc.ok) CAMB = await rc.json();
+        } catch (e) {}
       }
       if (!D || D.vecinos == null) throw new Error("vacío");
       last = D; actualizado = D.actualizado ? new Date(D.actualizado) : new Date();
@@ -281,6 +314,15 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     else location.href = "https://wa.me/?text=" + encodeURIComponent(t + " " + url);
   });
 
+  function demoCambios() {
+    const ids = Object.keys(NOMBRE), out = [];
+    for (let i = 0; i < 900; i++) {
+      const t = new Date(Date.now() - Math.random() * 24 * 3600e3).toISOString(), r = Math.random();
+      out.push({ created_at: t, barrio_id: ids[(i * 7) % ids.length], servicio: r < 0.7 ? "luz" : r < 0.85 ? "agua" : r < 0.9 ? "arbol" : "senal",
+        cambio: r < 0.7 ? (Math.random() < 0.6 ? "volvio" : "se_corto") : r < 0.85 ? "volvio" : r < 0.9 ? "levantado" : "mejoro" });
+    }
+    return out;
+  }
   /* ---------- datos de prueba (solo sin Supabase) ---------- */
   function demo() {
     const ids = Object.keys(NOMBRE);

@@ -49,6 +49,8 @@ window.CONFIG = {
   // Link oficial del sitio (el que se comparte) y repositorio público del código
   SITIO_URL: "https://mapaemergencia.org",
   REPO_URL: "https://github.com/guidoboselli/mapaemergencia",
+  // Agradecimiento que se muestra en Info (el detalle está en CHANGELOG.md)
+  GRACIAS: "Gracias a @curcov, @oscarnortiz, @juanpa27, @gomezag y @mkipp77-lab por sus ideas, y a los miles de vecinos que reportaron.",
   // Novedades: en Info se muestran las 2 primeras (texto); en el Resumen, la primera en una línea (titulo).
   // La lista completa está en CHANGELOG.md
   NOVEDADES: [

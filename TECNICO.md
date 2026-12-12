@@ -16,8 +16,11 @@ Todo lo necesario para entender, mejorar o replicar el mapa en otra ciudad. Para
 - `index.html` y `app.js`: la app completa.
 - `config.js`: lo único que hay que editar (claves, textos, teléfonos, operadoras, hora del corte, avisos).
 - `barrios.js`: los barrios de Asunción (43 KB). Para otra ciudad, reemplazalo por sus polígonos con propiedades `id`, `nombre`, `pob` y `viv`.
+- `informe.html`: informe público en vivo (cifras, evolución, rankings y uso del sitio).
 - `terminos.html`: términos y privacidad.
-- `supabase.sql`: base de datos completa (tablas, permisos, antiabuso y vistas). Los archivos `supabase-parche-*.sql` son solo para actualizar instalaciones viejas.
+- `supabase.sql`: base de datos (tablas, permisos, antiabuso y vistas). Los `supabase-parche-5.sql` a `supabase-parche-9.sql` suman fotos, ubicación del árbol, visitas, informe en vivo y cachés: en una instalación nueva se corren después, en orden.
+- `reporte-maestro.sql`, `visitas.sql`, `diagnostico.sql`, `cifras-prensa.sql`: consultas de solo lectura para sacar cifras y revisar el rendimiento desde el SQL Editor.
+- `_headers`: caché del navegador en Cloudflare.
 - `vendor/`: Leaflet 1.9.4 y supabase-js 2.45.4, incluidos para no depender de otros servidores.
 - Íconos y `og.png`: favicon y vista previa al compartir.
 
@@ -27,23 +30,26 @@ Abrí `index.html` con doble clic. Con `SUPABASE_URL` vacío arranca en **modo p
 
 ## Instalar desde cero (~30 min)
 
-1. **Supabase:** creá un proyecto en São Paulo. En **SQL Editor**, pegá todo `supabase.sql` y tocá **Run**.
+1. **Supabase:** creá un proyecto en São Paulo. En **SQL Editor**, pegá todo `supabase.sql` y tocá **Run**. Después corré, en orden, `supabase-parche-5.sql` a `supabase-parche-9.sql`. Los parches 8 y 9 usan pg_cron, que Supabase trae incluido.
 2. **Claves:** en **Project Settings → API Keys**, copiá la *Project URL* y la clave **anon** (legacy, empieza con `eyJ…`) en `config.js`. La clave anon es pública por diseño: la seguridad está en las reglas de `supabase.sql`.
 3. **Publicar:** en Cloudflare, **Workers & Pages → Create application → Upload your static files**, y arrastrá la carpeta. Conectá tu dominio en **Settings → Domains & Routes → Custom domain**.
 4. **Ajustar** en `config.js`: hora de inicio del corte, teléfonos útiles, operadoras, colores y enlace al repo.
 
 ## Datos abiertos y API
 
-Descargas desde la app (Barrios → Datos abiertos): resumen por barrio (CSV/GeoJSON), todos los reportes (CSV/GeoJSON) y cambios de estado de las últimas 24 h (CSV). Los CSV usan `;` y UTF-8, para Excel en español.
+Descargas desde la app (Resumen → Datos abiertos): resumen por barrio (CSV/GeoJSON), todos los reportes (CSV/GeoJSON) y cambios de estado de las últimas 24 h (CSV). Los CSV usan `;` y UTF-8, para Excel en español.
 
 API REST (Power BI, Python, R, Excel → Datos → Desde web), con el encabezado `apikey: <SUPABASE_ANON_KEY de config.js>`:
 
 ```
-GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/reportes?select=id,created_at,device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,sin_luz_desde,recorte,arbol,foto&order=created_at.desc
+GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/reportes?select=id,created_at,device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,sin_luz_desde,recorte,arbol,arbol_lat,arbol_lng,foto&order=created_at.desc
 GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/ultimos?select=*
 GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/cambios?select=*
 GET https://whllvpsufbhwyethggkf.supabase.co/rest/v1/estadisticas
+POST https://whllvpsufbhwyethggkf.supabase.co/rest/v1/rpc/informe     (cuerpo: {})
 ```
+
+`rpc/informe` devuelve en JSON todo lo que muestra el informe en vivo: totales, porcentajes, árboles por urgencia, series por hora, rankings de barrios y uso del sitio. Se recalcula cada 5 min.
 
 En `reportes`, pedí las columnas por nombre: `select=*` falla porque incluye la columna privada de comentarios. Admite filtros (`&barrio_id=eq.0000067`, `&created_at=gte.2026-12-11T00:00:00Z`) y devuelve 1000 filas por pedido. Para más, usá el encabezado `Range: 1000-1999`.
 
@@ -90,3 +96,10 @@ Tabla `visitas`, privada: la página solo puede insertar, nadie puede leerla por
 - Los contadores de la barra superior del mapa salen de `rpc/estadisticas_rapidas` (la misma copia). Si el parche 8 no está, la app vuelve sola a la vista `estadisticas`.
 - La consulta de reportes nuevos usa un intervalo con variación al azar y se espacia sola, hasta 5 min, si la base responde lento o con error.
 - `_headers`: caché del navegador de un año para `vendor/`, un día para `barrios.js` y una semana para imágenes. HTML y JS se revisan en cada visita.
+
+## Optimización día 2 (parche 9)
+Según `pg_stat_statements` del primer día, el 80% del tiempo de la base se iba en la vista `ultimos`: la carga inicial pedía tandas de 1.000 filas y en cada tanda la vista recalculaba el último reporte de todos los vecinos de las últimas 24 h, a unos 116 ms por tanda.
+- Ahora la carga inicial lee la tabla `reportes` por su índice de fecha y el navegador se queda con el último reporte de cada vecino. El resultado es el mismo.
+- `cambios` (8%) se sirve desde `cambios_cache` vía `rpc/cambios_rapidos`, que pg_cron recalcula cada 2 min. Si el parche no está, la app usa la vista como antes.
+- La vista `ultimos` sigue disponible para la API pública.
+- El informe muestra como cifra principal de árboles las zonas de ~100 m donde 2 o más vecinos distintos reportaron un árbol (`arboles.confirmados` y `arboles.conf_urg` en `rpc/informe`). El conteo bruto de reportes vigentes queda como dato secundario, porque la pregunta del árbol es obligatoria y repite árboles. Para ver todas las variantes: `arboles-conservador.sql`.

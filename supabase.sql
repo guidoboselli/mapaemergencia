@@ -18,10 +18,12 @@ create table if not exists public.reportes (
   operadora   text not null check (operadora in ('Tigo','Personal','Claro')),
   nota        text check (nota is null or char_length(nota) <= 140),
   sin_luz_desde timestamptz,             -- inicio del corte general si sigue sin luz desde entonces
-  recorte     boolean not null default false  -- volvió la luz y se cortó otra vez
+  recorte     boolean not null default false,  -- volvió la luz y se cortó otra vez
+  arbol       smallint check (arbol between 0 and 4)  -- árbol caído: 0 no · 1 vereda · 2 un carril · 3 corta el paso · 4 sobre cables
 );
 alter table public.reportes add column if not exists sin_luz_desde timestamptz;
 alter table public.reportes add column if not exists recorte boolean not null default false;
+alter table public.reportes add column if not exists arbol smallint check (arbol between 0 and 4);
 create index if not exists reportes_created_idx on public.reportes (created_at desc);
 create index if not exists reportes_device_idx  on public.reportes (device_id, created_at desc);
 
@@ -62,8 +64,11 @@ create policy "insertar publico" on public.reportes for insert to anon, authenti
 grant select, insert on public.reportes to anon, authenticated;
 
 -- 4) Vista: último reporte de cada dispositivo en las últimas 24 h (lo que usa el mapa)
-create or replace view public.ultimos with (security_invoker = true) as
-  select distinct on (device_id) *
+drop view if exists public.ultimos;
+create view public.ultimos with (security_invoker = true) as
+  select distinct on (device_id)
+         id, created_at, device_id, lat, lng, barrio_id, luz, agua, senal, senal_nivel,
+         operadora, sin_luz_desde, recorte, arbol
   from public.reportes
   where created_at > now() - interval '24 hours'
   order by device_id, created_at desc;
@@ -170,10 +175,11 @@ grant select on public.estadisticas to anon, authenticated;
 -- =====================================================================
 create or replace view public.cambios with (security_invoker = true) as
 with r as (
-  select device_id, barrio_id, created_at, luz, agua, senal_nivel,
+  select device_id, barrio_id, created_at, luz, agua, senal_nivel, arbol,
          lag(luz)         over w as luz_ant,
          lag(agua)        over w as agua_ant,
-         lag(senal_nivel) over w as senal_ant
+         lag(senal_nivel) over w as senal_ant,
+         lag(arbol)       over w as arbol_ant
   from public.reportes
   where created_at > now() - interval '48 hours'
   window w as (partition by device_id order by created_at)
@@ -188,6 +194,26 @@ select created_at, barrio_id, 'agua',
 union all
 select created_at, barrio_id, 'senal',
        case when senal_nivel > senal_ant then 'mejoro' else 'empeoro' end
-  from r where senal_ant is not null and senal_nivel <> senal_ant;
-
+  from r where senal_ant is not null and senal_nivel <> senal_ant
+union all
+select created_at, barrio_id, 'arbol', 'levantado'
+  from r where arbol_ant > 0 and arbol = 0;
 grant select on public.cambios to anon, authenticated;
+
+-- 4) Evolución de la ciudad hora por hora (últimas 48 h): liviano, 48 filas
+create or replace view public.evolucion with (security_invoker = true) as
+  select date_trunc('hour', created_at) as hora,
+         count(*)                               as reportes,
+         count(*) filter (where not luz)        as sin_luz,
+         count(*) filter (where not agua)       as sin_agua
+  from public.reportes
+  where created_at > now() - interval '48 hours'
+  group by 1;
+grant select on public.evolucion to anon, authenticated;
+
+-- =====================================================================
+--  PRIVACIDAD: los comentarios no son públicos
+-- =====================================================================
+revoke select on public.reportes from anon, authenticated;
+grant select (id, created_at, device_id, lat, lng, barrio_id, luz, agua, senal, senal_nivel,
+              operadora, sin_luz_desde, recorte, arbol) on public.reportes to anon, authenticated;

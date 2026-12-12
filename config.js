@@ -13,6 +13,14 @@ window.CONFIG = {
   // clave "anon public" (es pública por diseño; la seguridad está en las reglas de supabase.sql)
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndobGx2cHN1ZmJod3lldGhnZ2tmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5OTAxMjUsImV4cCI6MjExMjU2NjEyNX0.1OMxtvzHwoYBLfFUZHIa-kqmTCVZCHOM_3rXXBUKZ7Y",
 
+  // Aviso manual arriba del mapa (dejá "" para no mostrar nada). Ej: "ANDE informa: 60% repuesto en zona sur"
+  AVISO: "",
+
+  // Modo liviano: en vez del canal "en vivo" de Supabase (pesado con miles de personas),
+  // cada navegador pide solo los reportes nuevos cada POLL_SEGUNDOS. Recomendado con mucho tráfico.
+  TIEMPO_REAL: false,
+  POLL_SEGUNDOS: 90,
+
   // Mínimo de reportes para pintar un barrio (con menos queda en gris)
   MIN_REPORTES: 3,
 
@@ -20,8 +28,17 @@ window.CONFIG = {
   CORTE_INICIO: "2026-12-08T21:00:00-03:00",
   CORTE_ETIQUETA: "el martes 21 h",
 
+  // Pregunta opcional "¿Hay un árbol caído en tu cuadra?" en el reporte
+  PREGUNTA_ARBOL: true,    // requiere supabase-parche-4.sql
+  // Foto opcional del árbol (requiere también supabase-parche-5.sql)
+  FOTOS_ARBOL: true,       // requiere supabase-parche-5.sql
+  // "¿Dónde está el árbol?": en mi cuadra / en otro lugar (requiere supabase-parche-6.sql)
+  UBICACION_ARBOL: true,
+  // contador anónimo de visitas (requiere supabase-parche-7.sql)
+  CONTAR_VISITAS: true,
+
   // Puntos de ayuda (locales con internet, carga, agua…). false = oculto
-  PUNTOS_AYUDA: false,
+  PUNTOS_AYUDA: true,
 
   // Operadoras que se pueden elegir
   OPERADORAS: ["Tigo", "Personal", "Claro"],

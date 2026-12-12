@@ -57,17 +57,25 @@ button{cursor:pointer}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--nd);flex:none}
 .dot.on{background:#3ddc84;box-shadow:0 0 0 0 #3ddc8488;animation:pulse 2s infinite}
 @keyframes pulse{70%{box-shadow:0 0 0 7px #3ddc8400}100%{box-shadow:0 0 0 0 #3ddc8400}}
+.aviso{background:#fde8ea;color:#7a1020;font-size:13.5px;line-height:1.4;padding:8px 14px;border-bottom:1px solid #f5c2c9}
+.aviso.man{background:#e8f0fe;color:#123a7a;border-bottom-color:#c3d4f7}
 .demo{display:none;background:#fff4cc;color:#4a3800;font-size:13px;padding:5px 10px;gap:6px;align-items:center;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}
 .demo.show{display:flex}.demo>*{flex:none}
 .demo button{background:none;border:1px solid #8a6d00;border-radius:6px;padding:3px 8px;font-size:13px;color:#4a3800}
-.filters{display:flex;gap:6px;overflow-x:auto;padding:8px 10px;scrollbar-width:none;background:var(--bg);border-bottom:1px solid var(--line)}
-.filters::-webkit-scrollbar{display:none}
+.filters{padding:7px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.frow{display:flex;gap:6px;align-items:center}.frow+.frow{margin-top:6px}
 .chip{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:7px 13px;font-size:14px;min-height:36px;white-space:nowrap}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .chip.sm{padding:5px 11px;min-height:32px;font-size:13px}
-.filters select{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 10px;font-size:14px;min-height:36px}
-.sep{flex:none;width:1px;background:var(--line);margin:4px 2px}
-#ops{display:none;gap:6px;flex:none}#ops.show{display:flex}
+.capa{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;gap:5px;border:1.5px solid var(--line);background:var(--bg);color:var(--mut,#667);border-radius:10px;padding:6px 4px;font-size:13.5px;min-height:38px;white-space:nowrap}
+.capa svg{flex:none;opacity:.55}
+.capa[aria-pressed=true]{border-color:var(--acc,#2563eb);background:color-mix(in srgb,var(--acc,#2563eb) 12%,var(--bg));color:var(--acc,#2563eb);font-weight:600}
+.capa[aria-pressed=true] svg{opacity:1}
+.seg{flex:1;display:flex;background:var(--bg2,#eef0f3);border-radius:10px;padding:3px;min-width:0}
+.seg button{flex:1 1 0;min-width:0;border:0;background:none;border-radius:8px;font-size:14px;min-height:34px;color:var(--ink);padding:0 2px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
+.filters select{flex:none;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:6px 8px;font-size:14px;min-height:40px}
+#ops{display:none;overflow-x:auto;scrollbar-width:none}#ops.show{display:flex}#ops::-webkit-scrollbar{display:none}
 </style>
 <header class="top" id="top">
   <div class="tl"><h1>Mapa de emergencia <select id="citySel" class="citysel" aria-label="Ciudad"></select></h1>
@@ -77,21 +85,28 @@ button{cursor:pointer}
   <button class="info" id="shareTop" aria-label="Compartir el mapa"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="16" cy="5" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="11" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="17" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.3 9.8l5.4-3.2M8.3 12.2l5.4 3.2" stroke="currentColor" stroke-width="2"/></svg><span>Compartir</span></button>
 </header>
 <div id="chrome" style="position:fixed;z-index:999;left:0;right:0">
+  <div class="aviso" id="avisoDb" hidden role="status"><b>Mucha demanda:</b> estamos ampliando el mapa y en unos minutos vuelve a mostrar datos. Si reportás ahora, tu reporte se guarda y se envía solo.</div>
+  <div class="aviso man" id="avisoMan" hidden role="status"></div>
   <div class="demo" id="demo"><b>Prueba:</b> <span>datos solo en este equipo</span>
     <button id="demoSeed">Datos de ejemplo</button><button id="demoClear">Borrar</button></div>
   <nav class="filters" aria-label="Qué mostrar">
-    <button class="chip" id="ptsBtn" aria-pressed="true">Ver reportes</button>
-    <span class="sep"></span>
-    <button class="chip" data-mode="general" aria-pressed="true">General</button>
-    <button class="chip" data-mode="luz" aria-pressed="false">Luz</button>
-    <button class="chip" data-mode="agua" aria-pressed="false">Agua</button>
-    <button class="chip" data-mode="senal" aria-pressed="false">Señal</button>
-    <span id="ops"></span>
-    <span class="sep"></span>
-    <select id="win" aria-label="Período">
-      <option value="3">Últimas 3 h</option><option value="6" selected>Últimas 6 h</option>
-      <option value="12">Últimas 12 h</option><option value="24">Últimas 24 h</option>
-    </select>
+    <div class="frow capas" role="group" aria-label="Capas del mapa">
+      <button class="capa" id="barBtn" aria-pressed="true">Barrios</button>
+      <button class="capa" id="ptsBtn" aria-pressed="false">Puntos</button>
+    </div>
+    <div class="frow">
+      <div class="seg" role="group" aria-label="Qué medir">
+        <button data-mode="general" aria-pressed="true">General</button>
+        <button data-mode="luz" aria-pressed="false">Luz</button>
+        <button data-mode="agua" aria-pressed="false">Agua</button>
+        <button data-mode="senal" aria-pressed="false">Señal</button>
+      </div>
+      <select id="win" aria-label="Período">
+        <option value="0.5">30 min</option><option value="1">1 h</option><option value="2" selected>2 h</option><option value="3">3 h</option><option value="6">6 h</option>
+        <option value="12">12 h</option><option value="24">24 h</option>
+      </select>
+    </div>
+    <div class="frow" id="ops"></div>
   </nav>
 </div>
 
@@ -106,6 +121,7 @@ button{cursor:pointer}
 .legend.hide{display:none}.legend{position:fixed;z-index:900;left:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12px;line-height:1.6;box-shadow:0 2px 8px #0002}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .legend b{display:block;font-size:12px}
+.legend i.ar{border-radius:50%;background:#fff;border:2.5px solid;width:12px;height:12px;box-sizing:border-box}
 .pin{position:fixed;z-index:950;left:50%;top:50%;transform:translate(-50%,-100%);display:none;pointer-events:none}
 .pin.show{display:block}
 .pinbar{position:fixed;z-index:960;left:10px;right:10px;bottom:calc(12px + var(--safe-b));display:none;background:var(--bg);border-radius:14px;padding:12px;box-shadow:0 6px 24px #0004}
@@ -117,7 +133,9 @@ button{cursor:pointer}
 .pp .m{color:#5b6570;font-size:12.5px;margin-bottom:8px}
 .pp table{width:100%;border-collapse:collapse;font-size:13.5px}
 .pp td{padding:3px 0;border-top:1px solid #e5e8eb}
-.pp td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pp{overflow-wrap:break-word}
+.pp td{vertical-align:top}.pp td:first-child{padding-right:10px}
+.pp td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .pp .note{margin-top:8px;font-size:12.5px;color:#333;background:#f3f4f6;border-radius:6px;padding:6px 8px}
 </style>
 <div id="map" role="application" aria-label="Mapa de barrios de Asunción y Lambaré"></div>
@@ -209,7 +227,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .done h3{margin:8px 0 4px;font-size:20px}
 .done p{color:var(--mut);margin:0 0 16px}
 .wa{background:#1fa855;color:#fff;width:100%;text-decoration:none}
-.privacy{font-size:12.5px;color:var(--mut);margin:12px 0 0}
+.privacy{font-size:12.5px;color:var(--mut);margin:12px 0 0}.privacy a{color:var(--acc)}.privacy b{color:var(--ink)}
 </style>
 <section class="sheet" id="sheetReport" aria-labelledby="hReport" role="dialog" aria-modal="true">
   <div class="grab"></div>
@@ -234,11 +252,16 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
     <div class="q"><span>¿Tenés agua?</span><div class="yn" data-q="agua"><button data-v="1" aria-pressed="false">Sí, tengo</button><button data-v="0" aria-pressed="false">No tengo</button></div></div>
     <div class="q"><span>¿Cómo está tu señal de celular?</span><div class="yn y3" data-q="nivel"><button data-v="2" aria-pressed="false">Buena</button><button data-v="1" aria-pressed="false">Va y viene</button><button data-v="0" aria-pressed="false">Sin señal</button></div>
       <div style="font-size:14px;color:var(--mut);margin:10px 0 0">Tu operadora:</div><div class="opsel" id="opsel" role="group" aria-label="Operadora" style="margin-top:6px"></div></div>
-    <div class="q"><span>Comentario <small style="font-weight:400;color:var(--mut)">(opcional)</small></span>
+    <div class="q" id="qArbol"><span>¿Hay un árbol caído en tu cuadra?</span><div class="yn arb5" data-q="arbol"><button data-v="0" aria-pressed="false" class="neu full">No hay</button><button data-v="1" aria-pressed="false" class="neu">En la vereda<small>no corta el paso</small></button><button data-v="2" aria-pressed="false" class="neu">Ocupa un carril</button><button data-v="3" aria-pressed="false" class="neu">Corta todo el paso</button><button data-v="4" aria-pressed="false" class="neu">Sobre cables</button></div>
+      <div id="arbUbic" hidden><div class="dl2" style="margin-top:12px">¿Dónde está el árbol?</div><div class="opsel ub2"><button type="button" data-u="mia" aria-pressed="true">En mi cuadra</button><button type="button" data-u="otro" aria-pressed="false">En otro lugar</button></div><small class="fotoh" id="arbUbicTxt">Se ubica en tu cuadra.</small></div>
+      <div id="fotoBox" hidden><label class="btn ghost fotob"><input type="file" id="fotoIn" accept="image/*" capture="environment" hidden><span id="fotoLbl">Agregar foto del árbol (opcional)</span></label>
+        <div id="fotoPrev" hidden><img id="fotoImg" alt="Vista previa de la foto"><button type="button" class="lk" id="fotoDel">Quitar foto</button></div>
+        <small class="fotoh">Que no se vean personas ni patentes. La foto se publica junto al árbol en el mapa.</small></div></div>
+    <div class="q"><span>Comentario <small style="font-weight:400;color:var(--mut)">(opcional · no se publica, lo leen solo los organizadores)</small></span>
       <textarea id="nota" maxlength="140" placeholder="Ej: cable caído en la esquina, cortaron el agua a las 8…"></textarea><div class="cnt"><span id="cnt">0</span>/140</div></div>
     <div class="err" id="err" role="alert"></div>
     <button class="btn primary send" id="sendBtn">Enviar reporte</button>
-    <p class="privacy">No pedimos nombre ni teléfono. Tu ubicación se guarda redondeada (~100 m). Podés volver a reportar cuando cambie tu situación: cuenta solo tu último reporte.</p>
+    <p class="privacy">Anónimo: no pedimos nombre ni teléfono y la ubicación se guarda aproximada. <a href="terminos.html" target="_blank" rel="noopener">Términos</a><br>Usá siempre el mismo navegador para actualizar (evitá el modo incógnito).<br><b>¿Emergencia? Llamá al 911.</b> Este mapa no avisa a ninguna autoridad.</p>
   </div>
   <div class="done" id="doneWrap" hidden>
     <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="#1f9d55"/><path d="M17 29l7 7 15-16" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -282,6 +305,30 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .ptop{margin-top:10px;font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ptop button{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:5px 10px;font-size:13px;min-height:34px}
 .ptop b{color:#1f9d55}
+.evos{width:100%;height:auto;display:block;margin-top:6px}
+.lk{border:0;background:none;color:var(--acc);font-weight:650;padding:0;font-size:inherit;text-decoration:underline;min-height:0}
+.arb5{grid-template-columns:1fr 1fr}.arb5 .full{grid-column:1/-1}
+#qArbol .yn button{font-size:14.5px;line-height:1.15;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 6px}
+#qArbol .yn button small{font-weight:400;font-size:11.5px;color:var(--mut)}
+#qArbol.hl{outline:3px solid var(--acc);outline-offset:6px;border-radius:8px;transition:outline-color .4s}
+.ub2{grid-template-columns:1fr 1fr!important}
+#fotoBox{margin-top:10px}.fotob{width:100%;cursor:pointer}
+#fotoPrev{display:flex;align-items:center;gap:12px;margin-top:8px}#fotoPrev[hidden]{display:none}
+#fotoImg{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.fotoh{display:block;color:var(--mut);font-size:12.5px;margin-top:6px}
+.arb-m{position:relative;width:30px;height:30px;border-radius:50%;background:#fff;border:3px solid #1f9d55;box-shadow:0 1px 5px #0007;display:grid;place-items:center}
+.arb-m b{position:absolute;top:-8px;right:-9px;background:#14181d;color:#fff;font:700 10px/16px system-ui;min-width:16px;height:16px;border-radius:8px;padding:0 4px;text-align:center}
+.arb-m .bolt{position:absolute;bottom:-6px;right:-7px;width:15px;height:15px;border-radius:50%;background:#d7263d;display:grid;place-items:center}
+.arbt{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:8px}
+.arbt th{text-align:left;font-weight:600;color:var(--mut);font-size:12px;padding:4px 4px 4px 0;border-bottom:1px solid var(--line)}
+.arbt td{padding:7px 4px 7px 0;border-bottom:1px solid var(--line)}.arbt td:not(:first-child),.arbt th:not(:first-child){text-align:right;white-space:nowrap}
+.arbt tr[data-id]{cursor:pointer}
+.gal-h{font-size:13px;font-weight:600;color:var(--mut);margin:12px 0 6px}
+.gal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.gal button{padding:0;border:3px solid var(--line);border-radius:10px;overflow:hidden;aspect-ratio:1;background:var(--bg2)}
+.gal img{width:100%;height:100%;object-fit:cover;display:block}
+.pp .pfotos{display:flex;gap:6px;margin-top:8px}.pp .pfotos img{width:76px;height:76px;object-fit:cover;border-radius:8px;display:block}
+.yn button.neu[aria-pressed=true]{border-color:var(--acc)!important;background:color-mix(in srgb,var(--acc) 14%,var(--bg))!important}
 .lh{margin:14px 0 6px;font-size:17px}
 .ctl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .ctl select{border:1px solid var(--line);border-radius:12px;padding:0 10px;background:var(--bg);font-size:15px;min-height:46px;margin-bottom:8px}
@@ -302,10 +349,13 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <div class="stats" id="stats"></div>
   <p id="statsAll" style="margin:-4px 0 12px;font-size:13px;color:var(--mut)"></p>
   <div class="charts" id="charts"></div>
+  <a class="btn primary" href="informe.html" target="_blank" rel="noopener" style="display:flex;width:100%;margin:0 0 10px;justify-content:center;text-decoration:none">Ver informe en vivo con evolución</a>
+  <div class="prog" id="evo"></div>
   <div class="prog" id="prog"></div>
+  <div class="prog" id="arbRes" hidden></div>
   <h3 class="lh">Barrios</h3>
   <div class="ctl"><input class="search" id="q" type="search" placeholder="Buscar barrio…" aria-label="Buscar barrio" autocomplete="off">
-    <select id="sort" aria-label="Ordenar barrios"><option value="crit">Más críticos</option><option value="ok">Menos críticos</option><option value="n">Más reportes</option><option value="az">A–Z</option></select></div>
+    <select id="sort" aria-label="Ordenar barrios"><option value="crit">Más críticos</option><option value="ok">Menos críticos</option><option value="n">Más reportes</option><option value="arb">Más árboles caídos</option><option value="az">A–Z</option></select></div>
   <div class="ay-f" id="colF"><button class="chip sm" data-c="" aria-pressed="true">Todos</button><button class="chip sm" data-c="bad" aria-pressed="false"><i class="cd" style="background:#d7263d"></i>Rojo</button><button class="chip sm" data-c="mid" aria-pressed="false"><i class="cd" style="background:#f0b400"></i>Amarillo</button><button class="chip sm" data-c="ok" aria-pressed="false"><i class="cd" style="background:#1f9d55"></i>Verde</button></div>
   <ul class="rk" id="rk"></ul>
   <div class="subh" id="ndH"></div>
@@ -318,6 +368,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
       <button class="btn ghost" data-dl="barrios-geojson">Barrios con estado <small>GeoJSON · para QGIS</small></button>
       <button class="btn ghost" data-dl="reportes-csv">Todos los reportes <small>CSV · historial completo</small></button>
       <button class="btn ghost" data-dl="reportes-geojson">Todos los reportes <small>GeoJSON · historial completo</small></button>
+      <button class="btn ghost" data-dl="arboles-csv">Árboles caídos <small>CSV · por cuadra, con link a Maps</small></button>
       <button class="btn ghost" data-dl="cambios-csv">Cambios de estado <small>CSV · últimas 24 h</small></button>
       <button class="btn ghost" data-dl="puntos-csv">Puntos de ayuda <small>CSV · con estado actual</small></button>
       <button class="btn ghost" data-dl="puntos-geojson">Puntos de ayuda <small>GeoJSON · para QGIS</small></button>
@@ -390,7 +441,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <div class="grab"></div>
   <div class="sh"><h2 id="hAyuda">Puntos de ayuda</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
   <p style="margin:0 0 10px;font-size:14px;color:var(--mut)">Locales y vecinos que ofrecen internet, carga de celulares, agua, comida y más. Confirmá si siguen activos cuando pases.</p>
-  <button class="btn primary ay-add" id="openAddPunto">+ Cargar mi local o un punto de ayuda</button>
+  <button class="btn primary ay-add" id="openAddPunto">Quiero ayudar: cargar mi local o punto</button>
   <div class="ay-f" id="ayFilter"></div>
   <ul class="ayl" id="ayList"></ul>
 </section>

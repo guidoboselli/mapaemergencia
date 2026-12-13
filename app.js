@@ -1861,9 +1861,12 @@ map.on("zoomend", zoomCls);
 map.on("moveend", () => { if (map.getZoom() >= 14) etiquetas(); });
 function encuadrarZona() {
   map.closePopup();
+  const arriba = layout() + 56;
+  const abajo = $(".dock").offsetHeight + (LEG_ANCHA.matches ? 42 : 82);
+  // En pantallas altas podemos centrar sin perder ancho. En las bajas aprovechamos todo el espacio.
+  const extra = Math.min(48, Math.max(0, innerHeight - arriba - abajo - innerWidth * 1.04));
   map.fitBounds(layer.getBounds(), {
-    animate: false, paddingTopLeft: [8, layout() + 64],
-    paddingBottomRight: [8, $(".dock").offsetHeight + 42]
+    animate: false, paddingTopLeft: [8, arriba + extra], paddingBottomRight: [8, abajo]
   });
 }
 encuadrarZona();

@@ -414,9 +414,16 @@ function popupHtml(f) {
 // el recuadro del barrio queda abierto cuando llegan reportes nuevos: se actualiza su contenido
 // (idea y solución de @curcov, PR #1)
 let popupFeat = null, popupB = null;
+function espacioFicha() {
+  return {
+    maxWidth: Math.min(280, innerWidth - 56),
+    maxHeight: Math.max(100, Math.min(Math.round(innerHeight * 0.55), innerHeight - TOPPAD - 135)),
+    autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90]
+  };
+}
 function openPopup(f, latlng) {
   loadCambios();
-  const p = L.popup({ maxWidth: Math.min(280, innerWidth - 56), maxHeight: Math.max(100, Math.min(Math.round(innerHeight * 0.55), innerHeight - TOPPAD - 135)), autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
+  const p = L.popup(espacioFicha())
     .setLatLng(latlng || layer.getLayers().find((l) => l.feature === f).getBounds().getCenter())
     .setContent(popupHtml(f));
   p.openOn(map);   // cierra el anterior (y dispara su popupclose) antes de registrar este
@@ -890,6 +897,11 @@ function layout() {
   const top = h + $("#chrome").offsetHeight;
   $("#legend").style.top = top + 10 + "px";
   TOPPAD = top + 12;
+  // Los avisos de conexión pueden cambiar el alto de la cabecera con una ficha abierta.
+  if (popupB) {
+    Object.assign(popupB.options, espacioFicha());
+    popupB.update();
+  }
   const zc = document.querySelector(".leaflet-top.leaflet-right"); if (zc) zc.style.top = top + "px";
   return top;
 }

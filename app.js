@@ -483,7 +483,9 @@ function renderLegend() {
   }
   $("#legend").classList.remove("full");
   const servicio = view.op || { general: "General", luz: "Sin luz", agua: "Sin agua", senal: "Sin señal" }[view.mode];
-  $("#activeView").textContent = servicio + " · " + perShort();
+  const extras = [arbOn && "Árboles", $("#ayChip") && view.ay && "Ayuda"].filter(Boolean);
+  $("#activeView").textContent = view.bar || view.pts ? servicio + " · " + perShort()
+    : extras.join(" · ") || "Sin reportes visibles";
   $("#layerKey").innerHTML = legendFull();
   $("#layerHelp").hidden = !$("#layerKey").textContent;
   const colores = view.mode === "general"
@@ -852,7 +854,7 @@ $("#q").addEventListener("input", renderList);
 
 let rt = null;
 function scheduleRender() { clearTimeout(rt); rt = setTimeout(render, 250); }
-function render() { AGG = aggregate(); renderMap(); renderLegend(); renderList(); renderLive(); clearTimeout(nudgeT); nudgeT = setTimeout(() => { try { nudgeCheck(); } catch (e) {} }, 4000); }
+function render() { AGG = aggregate(); renderMap(); renderList(); renderLive(); clearTimeout(nudgeT); nudgeT = setTimeout(() => { try { nudgeCheck(); } catch (e) {} }, 4000); }
 let nudgeT = null;
 
 /* ---------- filtros ---------- */
@@ -1528,7 +1530,7 @@ if (AYUDA_ON) {
       marcadoresAyuda(puntosConEstado());
       ayLayer.addTo(map);
     } else { ayLayer.remove(); ordenarCiudades(); }
-    saveCapas();
+    saveCapas(); renderLegend();
   });
 }
 // íconos de las capas

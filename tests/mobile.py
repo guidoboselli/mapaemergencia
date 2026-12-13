@@ -2,6 +2,7 @@
 Requiere pip install playwright y playwright install chromium o Chromium del sistema.
 """
 import shutil
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -21,11 +22,19 @@ def probar(browser, ancho, alto, red, oscuro=False):
     def interceptar(route):
         url = urlparse(route.request.url)
         if url.hostname == "localhost":
+            if url.path.endswith("/app.js"):
+                original = route.fetch()
+                return route.fulfill(response=original, body="L.Map.addInitHook(function(){window.testMap=this});\n" + original.text())
             return route.continue_()
         if url.hostname.endswith(".supabase.co"):
             if ancho == 360 and url.path.endswith("/reportes") and route.request.method == "GET":
                 pendientes.append(route)
                 return
+            if ancho == 390 and url.path.endswith("/puntos"):
+                puntos = [dict(id=i, nombre=f"Lugar {i}", lat=-25.30, lng=-57.60 + i * .003,
+                               tipos=["agua"], created_at=datetime.now(timezone.utc).isoformat())
+                          for i in range(3)]
+                return route.fulfill(json=puntos, headers={"Access-Control-Allow-Origin": "*"})
             return route.fulfill(json={} if "estadisticas" in url.path else [],
                                  headers={"Access-Control-Allow-Origin": "*"})
         if "tile.openstreetmap" in url.hostname:
@@ -39,33 +48,63 @@ def probar(browser, ancho, alto, red, oscuro=False):
         {{value: {{effectiveType: '{red}'}}}})""")
     page.goto("http://localhost:3000/")
     buscar = page.locator
-    boton = buscar(".calles")
-    expect(boton).to_be_visible()
+    capas = buscar("#openLayers")
+    boton = buscar(".soloMovil" if ancho < 900 else ".calles")
+    panel = buscar("#sheetLayers")
+    if ancho < 900:
+        expect(capas).to_be_visible()
+        assert buscar("#top").bounding_box()["height"] <= 60
+        assert page.evaluate("""() => {
+            const map = window.testMap, b = L.geoJSON(window.BARRIOS).getBounds(), nw = map.latLngToContainerPoint(b.getNorthWest()),
+                  se = map.latLngToContainerPoint(b.getSouthEast());
+            return nw.x >= 0 && se.x <= innerWidth && se.x - nw.x > innerWidth * .85
+                && nw.y > 110 && se.y < document.querySelector('#legend').getBoundingClientRect().top;
+        }""")
+    else:
+        expect(capas).to_be_hidden()
+        expect(buscar(".filters")).to_be_visible()
     if red == "3g":
         assert not calles
+        capas.tap()
+        expect(boton).to_have_attribute("aria-pressed", "false")
         boton.tap()
         expect(boton).to_have_attribute("aria-pressed", "true")
         page.reload()
         expect(boton).to_have_attribute("aria-pressed", "true")
     expect(buscar(".leaflet-tile-loaded").first).to_be_visible()
     assert len({path.split("/")[-3] for path in calles}) == 1, calles
-    print(ancho, alto, red, len(calles), flush=True)
+    print(ancho, alto, red, "imágenes solicitadas en total, incluidas recargas", len(calles), flush=True)
+    if ancho == 390:
+        grupo = buscar(".ay-grupo")
+        expect(grupo).to_have_text("3")
+        grupo.tap()
+        expect(buscar(".ay-m")).to_have_count(3)
+        capas.tap()
+        buscar("#ayChip").tap()
+        expect(buscar(".ay-m")).to_have_count(0)
+        buscar("#fitArea").tap()
+        expect(capas).to_be_visible()
+        capas.tap()
+        buscar("#ayChip").tap()
+        buscar('#sheetLayers .primary').tap()
+        expect(grupo).to_have_text("3")
     if ancho == 360:
         ficha = buscar(".leaflet-popup")
         page.touchscreen.tap(150, 350)
-        expect(ficha).to_contain_text("San Ramon")
+        expect(ficha).to_be_visible()
+        primera = ficha.locator("h3").inner_text()
         expect(ficha).to_contain_text("Cargando reportes")
         pendientes.pop().fulfill(json=[], headers={"Access-Control-Allow-Origin": "*"})
         expect(ficha).to_contain_text("Sin reportes")
         expect(buscar(".leaflet-control-zoom")).to_be_hidden()
         page.touchscreen.tap(130, 410)
         expect(ficha).to_have_count(0)
-        expect(boton).to_be_visible()
+        expect(capas).to_be_visible()
         page.touchscreen.tap(130, 410)
         expect(ficha).to_be_visible()
-        expect(ficha).not_to_contain_text("San Ramon")
+        expect(ficha.locator("h3")).not_to_have_text(primera)
         buscar(".leaflet-popup-close-button").tap()
-        expect(boton).to_be_visible()
+        expect(capas).to_be_visible()
 
         page.reload()
         page.touchscreen.tap(150, 350)
@@ -74,6 +113,25 @@ def probar(browser, ancho, alto, red, oscuro=False):
         expect(ficha).to_contain_text("Reintentando")
         buscar(".leaflet-popup-close-button").tap()
 
+    if ancho < 900:
+        capas.tap()
+        expect(panel).to_have_class("sheet show")
+        buscar('[data-mode="senal"]').tap()
+        expect(buscar("#ops")).to_be_visible()
+        buscar('[data-mode="agua"]').tap()
+        buscar("#win").select_option("1")
+        buscar('#sheetLayers .primary').tap()
+        expect(capas).to_contain_text("Sin agua · 1 h")
+        expect(panel).to_have_attribute("inert", "")
+        if ancho == 390:
+            capas.tap()
+            buscar("#barBtn").tap()
+            expect(capas).to_contain_text("Ayuda")
+            page.set_viewport_size({"width": 960, "height": 700})
+            expect(buscar("#chrome #barBtn")).to_have_attribute("aria-pressed", "false")
+            expect(buscar("#chrome #win")).to_have_value("1")
+            page.set_viewport_size({"width": ancho, "height": alto})
+            expect(capas).to_be_visible()
     buscar("#openReport").tap()
     buscar("#gpsBtn").tap()
     ok = buscar("#pinOk")
@@ -94,7 +152,7 @@ def probar(browser, ancho, alto, red, oscuro=False):
     assert confirmar["y"] + confirmar["height"] <= alto
     buscar("#pinCancel").tap()
     expect(buscar("#locTxt")).to_contain_text("¿Dónde estás?")
-    expect(buscar(".filters")).to_be_visible()
+    expect(capas if ancho < 900 else buscar(".filters")).to_be_visible()
     buscar("#gpsBtn").tap()
     ok.tap()
     expect(buscar("#locTxt")).to_contain_text("Residentas")

@@ -1461,6 +1461,7 @@ const AY_ZOOM = 14;
 map.createPane("ayuda").style.zIndex = 660;
 function marcadoresAyuda(ps) {
   ayLayer.clearLayers();
+  requestAnimationFrame(ordenarCiudades);
   if (!view.ay) return;
   const grupos = new Map(), z = map.getZoom();
   for (const item of ps) {
@@ -1526,7 +1527,7 @@ if (AYUDA_ON) {
     if (view.ay) {
       marcadoresAyuda(puntosConEstado());
       ayLayer.addTo(map);
-    } else ayLayer.remove();
+    } else { ayLayer.remove(); ordenarCiudades(); }
     saveCapas();
   });
 }
@@ -1814,11 +1815,38 @@ const ciudLayer = L.geoJSON(window.CIUDADES || { type: "FeatureCollection", feat
 }).addTo(map);
 const ciudLabels = L.layerGroup((window.CIUDADES ? window.CIUDADES.features : []).map((f) =>
   L.tooltip({ permanent: true, direction: "center", className: "clabel", interactive: false }).setLatLng([f.properties.lat, f.properties.lng]).setContent(f.properties.nombre)));
+// Desplazar un poco los nombres si los tapa un punto de ayuda. Si no caben,
+// vuelven a aparecer al acercar el mapa o apagar la capa.
+function ordenarCiudades() {
+  if (!map.hasLayer(ciudLabels)) return;
+  const ocupados = [];
+  if (view.ay) ayLayer.eachLayer((m) => {
+    const punto = map.latLngToLayerPoint(m.getLatLng());
+    const { iconAnchor, iconSize } = m.options.icon.options;
+    const inicio = punto.subtract(iconAnchor || L.point(iconSize).divideBy(2));
+    ocupados.push(L.bounds(inicio, inicio.add(iconSize)));
+  });
+  const posiciones = ciudLabels.getLayers().map((label) => {
+    const el = label.getElement(), centro = map.latLngToLayerPoint(label.getLatLng());
+    const mitad = L.point(el.offsetWidth / 2 + 2, el.offsetHeight / 2 + 1);
+    const dy = [0, -12, 12, -24, 24].find((y) => {
+      const c = centro.add([0, y]), caja = L.bounds(c.subtract(mitad), c.add(mitad));
+      if (ocupados.some((otra) => otra.overlaps(caja))) return false;
+      ocupados.push(caja);
+      return true;
+    });
+    return { el, dy };
+  });
+  for (const { el, dy } of posiciones) {
+    el.style.visibility = dy == null ? "hidden" : "";
+    el.style.marginTop = (dy || 0) + "px";
+  }
+}
 // nombres de barrios: se crean solo con zoom ≥ 14 y solo los que están en pantalla (más liviano en celulares)
 const conNombre = new Set();
 function etiquetas() {
   const z = map.getZoom();
-  if (z < 14) { if (!map.hasLayer(ciudLabels)) ciudLabels.addTo(map); }
+  if (z < 14) { if (!map.hasLayer(ciudLabels)) ciudLabels.addTo(map); if (!view.ay || !PUNTOS.size) ordenarCiudades(); }
   else if (map.hasLayer(ciudLabels)) ciudLabels.remove();
   if (z < 14) { conNombre.forEach((l) => l.unbindTooltip()); conNombre.clear(); return; }
   const vb = map.getBounds().pad(0.2);

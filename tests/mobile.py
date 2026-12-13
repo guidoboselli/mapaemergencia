@@ -19,6 +19,9 @@ def probar(browser, ancho, alto, red, oscuro=False):
     errores, calles, pendientes = [], [], []
     page.on("pageerror", lambda e: errores.append(str(e)))
 
+    cambios = []
+    ahora = datetime.now(timezone.utc).isoformat()
+
     def interceptar(route):
         url = urlparse(route.request.url)
         if url.hostname == "localhost":
@@ -29,6 +32,15 @@ def probar(browser, ancho, alto, red, oscuro=False):
         if url.hostname.endswith(".supabase.co"):
             if ancho == 360 and url.path.endswith("/reportes") and route.request.method == "GET":
                 pendientes.append(route)
+                return
+            if ancho == 320 and url.path.endswith("/reportes"):
+                reportes = [dict(device_id=str(i), barrio_id="11031018", lat=-25.314, lng=-57.551,
+                                 luz=i >= 18, agua=i >= 8, senal_nivel=0 if i < 3 else 1 if i < 9 else 2,
+                                 operadora=["Tigo", "Personal", "Claro"][i % 3], recorte=i < 5,
+                                 arbol=4 if i < 2 else 0, created_at=ahora) for i in range(24)]
+                return route.fulfill(json=reportes, headers={"Access-Control-Allow-Origin": "*"})
+            if ancho == 320 and url.path.endswith("/cambios_rapidos") and route.request.method == "POST":
+                cambios.append(route)
                 return
             if ancho == 390 and url.path.endswith("/puntos"):
                 puntos = [dict(id=i, nombre=f"Lugar {i}", lat=-25.30, lng=-57.60 + i * .003,
@@ -74,6 +86,25 @@ def probar(browser, ancho, alto, red, oscuro=False):
     expect(buscar(".leaflet-tile-loaded").first).to_be_visible()
     assert len({path.split("/")[-3] for path in calles}) == 1, calles
     print(ancho, alto, red, "imágenes solicitadas en total, incluidas recargas", len(calles), flush=True)
+    if ancho == 320:
+        page.evaluate("testMap.setView([-25.314,-57.551], 15, {animate:false}); true")
+        page.touchscreen.tap(ancho // 2, alto // 2)
+        ficha = buscar(".barrio")
+        expect(ficha.locator("h3")).to_have_text("Residentas")
+        expect(ficha.locator(".b-servicio strong")).to_have_text(["75%", "33%", "13%", "25%"])
+        expect(ficha.locator(".b-servicio small").first).to_have_text("18 de 24")
+        expect(ficha.locator(".b-aviso")).to_contain_text("1 urgente")
+        ficha.locator('[data-seccion="senal"] summary').tap()
+        expect(ficha.locator("tbody tr")).to_have_count(3)
+        cambios.pop().fulfill(json=[dict(barrio_id="11031018", servicio="luz", cambio="volvio",
+                                         created_at=ahora)], headers={"Access-Control-Allow-Origin": "*"})
+        ficha.locator('[data-seccion="luz"] summary').tap()
+        expect(ficha).to_contain_text("Volvió la luz")
+        expect(ficha.locator("details[open]")).to_have_count(2)
+        expect(ficha.locator("header")).to_be_in_viewport()
+        assert ficha.evaluate("el => el.scrollWidth <= el.clientWidth")
+        buscar(".leaflet-popup-close-button").tap()
+        expect(capas).to_be_visible()
     if ancho == 390:
         grupo = buscar(".ay-grupo")
         expect(grupo).to_have_text("3")

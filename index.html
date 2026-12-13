@@ -134,6 +134,10 @@ button{cursor:pointer}
 .pinbar.show{display:block}
 .pinbar p{margin:0 0 10px;font-size:15px}
 .pinbar .row{display:flex;gap:8px}
+/* Los controles de Leaflet forman otra pila sobre el mapa. Retirarlos mientras se lee la ficha. */
+#map:has(.leaflet-popup) .leaflet-top.leaflet-right{visibility:hidden}
+#map .leaflet-popup-close-button{width:40px;height:40px;font:24px/40px system-ui}
+.pp h3{padding-right:24px}
 .leaflet-popup-content{margin:12px 14px;font-size:14px;line-height:1.45;min-width:210px}
 .pp h3{margin:0 0 2px;font-size:16px}
 .pp .m{color:#5b6570;font-size:12.5px;margin-bottom:8px}

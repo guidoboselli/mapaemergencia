@@ -407,7 +407,7 @@ function popupHtml(f) {
 let popupFeat = null, popupB = null;
 function openPopup(f, latlng) {
   loadCambios();
-  const p = L.popup({ maxWidth: 280, maxHeight: Math.max(220, Math.round(innerHeight * 0.55)), autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
+  const p = L.popup({ maxWidth: Math.min(280, innerWidth - 56), maxHeight: Math.max(100, Math.min(Math.round(innerHeight * 0.55), innerHeight - TOPPAD - 135)), autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
     .setLatLng(latlng || layer.getLayers().find((l) => l.feature === f).getBounds().getCenter())
     .setContent(popupHtml(f));
   p.openOn(map);   // cierra el anterior (y dispara su popupclose) antes de registrar este

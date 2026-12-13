@@ -135,6 +135,9 @@ button{cursor:pointer}
 .pinbar p{margin:0 0 10px;font-size:15px}
 .pinbar .row{display:flex;gap:8px}
 @media(max-width:899px){
+  body:has(#pin.show) .filters,body:has(#pin.show) #legend{display:none}
+  .capas .capa{gap:3px}
+  @media(max-width:350px){.capas .capa svg{display:none}}
   .pinbar .row{flex-direction:column}
   .pinbar .row .btn{flex:none;padding:8px 10px;line-height:1.25;overflow-wrap:anywhere}
   #pinCancel{background:transparent;color:light-dark(#bd2036,#ff8895);border:2px solid currentColor}

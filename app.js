@@ -350,7 +350,7 @@ function value(a) {
 const colorFor = (v) => (v == null ? COL.nd : v >= 0.6 ? COL.bad : v >= 0.3 ? COL.mid : COL.ok);
 
 /* ---------- mapa ---------- */
-const map = L.map("map", { zoomControl: false, preferCanvas: true, attributionControl: true }).setView([-25.31, -57.56], 12);
+const map = L.map("map", { zoomControl: false, zoomSnap: 0.1, preferCanvas: true, attributionControl: true }).setView([-25.31, -57.56], 12);
 const dark = matchMedia("(prefers-color-scheme: dark)").matches;
 // Fondo de calles: OpenStreetMap (libre, sin clave). Si falla, pasa solo a OSM Humanitario.
 const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
@@ -1781,7 +1781,14 @@ function etiquetas() {
 const zoomCls = () => { $("#map").classList.toggle("showlabels", map.getZoom() >= 14); etiquetas(); };
 map.on("zoomend", zoomCls);
 map.on("moveend", () => { if (map.getZoom() >= 14) etiquetas(); });
-map.fitBounds(layer.getBounds(), { animate: false, paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80] });
+function encuadrarZona() {
+  map.closePopup();
+  map.fitBounds(layer.getBounds(), {
+    animate: false, paddingTopLeft: [8, layout() + 64],
+    paddingBottomRight: [8, $(".dock").offsetHeight + 42]
+  });
+}
+encuadrarZona();
 // Pedir calles solo para el encuadre final, sin descargar antes el zoom 12.
 wireTiles(base);
 const red = navigator.connection;

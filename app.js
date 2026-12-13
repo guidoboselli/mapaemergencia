@@ -1456,16 +1456,47 @@ function distM(a, b) {
   return 2 * R * Math.asin(Math.sqrt(x));
 }
 const fmtD = (m) => (m < 1000 ? "a " + Math.round(m / 50) * 50 + " m" : "a " + (m / 1000).toFixed(m < 10000 ? 1 : 0).replace(".", ",") + " km");
-function renderAyuda() {
+// En la vista general contamos lugares cercanos sin mezclar los que ya cerraron.
+const AY_ZOOM = 14;
+map.createPane("ayuda").style.zIndex = 660;
+function marcadoresAyuda(ps) {
   ayLayer.clearLayers();
-  const ps = [...PUNTOS.values()].map((p) => ({ p, st: pState(p) }));
-  for (const { p, st } of ps) {
+  if (!view.ay) return;
+  const grupos = new Map(), z = map.getZoom();
+  for (const item of ps) {
+    const { p, st } = item;
     const off = st.k === "off";
-    if (off && hoursSince(st.offT) > 24) continue; // cerrado hace más de un día: sale del mapa
+    if (off && hoursSince(st.offT) > 24) continue;
+    const pt = map.project([p.lat, p.lng], z);
+    const key = z < AY_ZOOM ? [Math.floor(pt.x / 86), Math.floor(pt.y / 86), off].join("/") : p.id;
+    if (!grupos.has(key)) grupos.set(key, []);
+    grupos.get(key).push(item);
+  }
+  for (const grupo of grupos.values()) {
+    const { p, st } = grupo[0], off = st.k === "off";
+    if (grupo.length > 1) {
+      const bounds = L.latLngBounds(grupo.map(({ p }) => [p.lat, p.lng]));
+      const estado = off ? "off" : grupo.some(({ st }) => st.k === "ok") ? "ok" : "old";
+      const titulo = grupo.length + " puntos de ayuda" + (off ? " sin disponibilidad confirmada" : "") + ". Acercar";
+      const icon = L.divIcon({ className: "ay-grupo " + estado, iconSize: [42, 34],
+        html: HEART + "<span>" + grupo.length + "</span>" });
+      L.marker(bounds.getCenter(), { pane: "ayuda", icon, title: titulo })
+        .on("click", () => map.fitBounds(bounds, { maxZoom: 16, paddingTopLeft: [36, TOPPAD + 60], paddingBottomRight: [36, 160] }))
+        .addTo(ayLayer);
+      continue;
+    }
     const k = (p.tipos || [])[0] || "otro";
-    L.marker([p.lat, p.lng], { zIndexOffset: off ? -500 : 0, icon: L.divIcon({ className: "", html: off ? `<div class="ay-m off">${HEART}</div>` : `<div class="ay-m ${st.k}">${HEART}${ico(k, 12)}</div>`, iconSize: off ? [20, 19] : [28, 26], iconAnchor: off ? [10, 18] : [14, 25] }), keyboard: true, title: p.nombre + (off ? " (ya no está)" : "") })
+    L.marker([p.lat, p.lng], { pane: "ayuda", zIndexOffset: off ? -500 : 0, icon: L.divIcon({ className: "", html: off ? `<div class="ay-m off">${HEART}</div>` : `<div class="ay-m ${st.k}">${HEART}${ico(k, 12)}</div>`, iconSize: off ? [20, 19] : [28, 26], iconAnchor: off ? [10, 18] : [14, 25] }), keyboard: true, title: p.nombre + (off ? " (ya no está)" : "") })
       .on("click", () => openPunto(p.id)).addTo(ayLayer);
   }
+}
+const puntosConEstado = () => [...PUNTOS.values()].map((p) => ({ p, st: pState(p) }));
+map.on("zoomend", () => {
+  if (view.ay && PUNTOS.size) marcadoresAyuda(puntosConEstado());
+});
+function renderAyuda() {
+  const ps = puntosConEstado();
+  marcadoresAyuda(ps);
   // lista
   const present = TIPOS.filter((t) => ps.some(({ p, st }) => st.k !== "off" && (p.tipos || []).includes(t.k)));
   $("#ayFilter").innerHTML = present.length ? [`<button class="chip sm" data-f="" aria-pressed="${!ayFilter}">Todos</button>`,
@@ -1492,7 +1523,11 @@ if (AYUDA_ON) {
   (document.getElementById("arbChip") || document.getElementById("ptsBtn")).insertAdjacentHTML("afterend", `<button class="capa" id="ayChip" aria-pressed="${view.ay}">Ayuda</button>`);
   $("#ayChip").addEventListener("click", (e) => {
     view.ay = !view.ay; e.currentTarget.setAttribute("aria-pressed", view.ay);
-    view.ay ? ayLayer.addTo(map) : ayLayer.remove(); saveCapas();
+    if (view.ay) {
+      marcadoresAyuda(puntosConEstado());
+      ayLayer.addTo(map);
+    } else ayLayer.remove();
+    saveCapas();
   });
 }
 // íconos de las capas

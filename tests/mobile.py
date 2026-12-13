@@ -96,6 +96,9 @@ def probar(browser, ancho, alto, red, oscuro=False):
         expect(ficha.locator(".b-aviso")).to_contain_text("1 urgente")
         ficha.locator('[data-seccion="senal"] summary').tap()
         expect(ficha.locator("tbody tr")).to_have_count(3)
+        for nombre, color in [("Tigo", "rgb(0, 51, 160)"), ("Personal", "rgb(0, 185, 238)"),
+                              ("Claro", "rgb(218, 41, 28)")]:
+            expect(ficha.locator("tbody tr", has_text=nombre).locator(".od")).to_have_css("background-color", color)
         cambios.pop().fulfill(json=[dict(barrio_id="11031018", servicio="luz", cambio="volvio",
                                          created_at=ahora)], headers={"Access-Control-Allow-Origin": "*"})
         ficha.locator('[data-seccion="luz"] summary').tap()

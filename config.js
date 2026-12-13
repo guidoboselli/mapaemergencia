@@ -43,7 +43,7 @@ window.CONFIG = {
   // Operadoras que se pueden elegir
   OPERADORAS: ["Tigo", "Personal", "Claro"],
   // Colores de cada operadora (solo identidad; la calidad de señal usa el semáforo)
-  OPERADORA_COLOR: { Tigo: "#0033a0", Personal: "#6b2c91", Claro: "#da291c" },
+  OPERADORA_COLOR: { Tigo: "#0033a0", Personal: "#00b9ee", Claro: "#da291c" },
 
   // Texto que se comparte por WhatsApp
   // Link oficial del sitio (el que se comparte) y repositorio público del código

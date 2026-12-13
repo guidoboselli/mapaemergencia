@@ -374,9 +374,16 @@ const REPO = /^https:\/\//.test(C.REPO_URL || "") ? C.REPO_URL : "";
 map.attributionControl.setPrefix("Barrios: INE 2022 · Iniciativa ciudadana · <a href=\"terminos.html\" target=\"_blank\" rel=\"noopener\">Términos</a>" + (REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""));
 L.control.zoom({ position: "topright" }).addTo(map);
 let AGG = aggregate();
+// Leaflet cierra la ficha en preclick, antes del click del polígono.
+let cerrarConToque = false;
+map.on("preclick", () => {
+  cerrarConToque = !LEG_ANCHA.matches && !!popupB;
+});
 const layer = L.geoJSON(window.BARRIOS, {
   style: () => ({ color: dark ? "#0d1014" : "#ffffff", weight: 1.2, fillColor: COL.nd, fillOpacity: 0.55 }),
-  onEachFeature: (f, l) => l.on("click", (e) => openPopup(f, e.latlng))
+  onEachFeature: (f, l) => l.on("click", (e) => {
+    if (!picking && !cerrarConToque) openPopup(f, e.latlng);
+  })
 }).addTo(map);
 
 const ptsLayer = L.layerGroup();
@@ -970,6 +977,7 @@ const PICK_ARBOL_LOC = { sheet: "#sheetReport", done: (c) => { form.aLat = c.lat
 const PICK_REPORT = { sheet: "#sheetReport", done: (c) => { form.lat = c.lat; form.lng = c.lng; form.barrio = barrioAt(c.lat, c.lng); paintForm(); } };
 let pickTarget = PICK_REPORT;
 function startPick(lat, lng, msg, target) {
+  map.closePopup();
   picking = true; pickTarget = target || PICK_REPORT;
   closeSheets();
   if (lat != null) map.setView([lat, lng], 16); else if (map.getZoom() < 14) map.setZoom(14);

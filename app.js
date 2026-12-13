@@ -119,7 +119,7 @@ let cambiosAt = 0, cambiosBusy = false;
 async function loadCambios(force) {
   if (cambiosBusy || (!force && Date.now() - cambiosAt < 5 * 60000)) return;
   cambiosBusy = true;
-  try { CAMBIOS = (await store.loadCambios()) || []; cambiosAt = Date.now(); renderList(); } catch (e) { console.error(e); }
+  try { CAMBIOS = (await store.loadCambios()) || []; cambiosAt = Date.now(); renderList(); actualizarFicha(); } catch (e) { console.error(e); }
   finally { cambiosBusy = false; }
 }
 
@@ -302,7 +302,7 @@ function renderLive() {
   try { renderAvisos(); } catch (e) {}
   $("#liveDot").classList.toggle("on", live);
   // si el canal en vivo está lleno o caído pero los datos cargan, se actualiza cada pocos minutos
-  const pre = live ? (DEMO ? "Prueba" : "En vivo") : lastLoad ? (POLL ? "Actualizado " + agoShort(lastPoll || lastLoad) : "Se actualiza cada 3 min") : loadErr ? "Reconectando…" : slowLoad ? "Cargando, hay mucha gente conectada…" : "Conectando…";
+  const pre = live ? (DEMO ? "Prueba" : "En vivo") : lastLoad ? (POLL ? "Actualizado " + agoShort(lastPoll || lastLoad) : "Se actualiza cada 3 min") : loadErr ? "Reconectando…" : slowLoad ? "Cargando reportes…" : "Conectando…";
   if (!STATS) { $("#liveTxt").textContent = pre; return; }
   $("#liveTxt").textContent = STATS.vecinos < 25
     ? pre + " · " + fmt(STATS.vecinos) + " vecinos reportaron. ¡Sumate!"
@@ -404,8 +404,10 @@ function popupHtml(f) {
   const crow = arow + (v1 || v0 ? `<tr><td>Cambios de luz (${perShort()})</td><td><span style="color:#1f9d55">▲ ${v1} volvió</span> · <span style="color:#d7263d">▼ ${v0} se cortó</span></td></tr>` : "");
   const hrow = crow + (a.hmed != null ? `<tr><td>Sin luz desde el corte</td><td>${a.hrs.length} vecinos</td></tr>` : "") +
     (a.rec ? `<tr><td>Volvió y se cortó otra vez</td><td>${a.rec} vecino${a.rec > 1 ? "s" : ""}</td></tr>` : "");
+  const sinDatos = lastLoad || DEMO ? "Sin reportes en " + perTxt()
+    : loadErr ? "No se pudieron cargar los reportes. Reintentando…" : "Cargando reportes…";
   return `<div class="pp"><h3>${esc(nomB(f))}</h3>
-    <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : "Sin reportes en " + perTxt()}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}${a.n && frescura(a) === 2 ? " · color tenue: sin reportes nuevos hace más de 3 h" : ""}</div>
+    <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : sinDatos}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}${a.n && frescura(a) === 2 ? " · color tenue: sin reportes nuevos hace más de 3 h" : ""}</div>
     ${a.n ? `<table>${rows.map(([t, x, n]) => `<tr><td>${t}</td><td>${pct(x / n)} (${x}/${n})</td></tr>`).join("")}${hrow}${opRows}</table>` : ""}
   </div>`;
 }
@@ -448,6 +450,9 @@ function renderMap() {
       L.circleMarker([r.lat + j * 0.0008, r.lng - j * 0.0008], { radius: 4, weight: 1, color: "#fff", fillColor: bad ? COL.bad : mid ? COL.mid : COL.ok, fillOpacity: 0.95, interactive: false }).addTo(ptsLayer);
     }
   }
+  actualizarFicha();
+}
+function actualizarFicha() {
   if (popupB && popupFeat) { const h = popupHtml(popupFeat); if (h !== popupB.getContent()) popupB.setContent(h); }
 }
 // Leyenda: completa en pantallas anchas (compu) y compacta en celulares, donde el espacio vale más
@@ -1728,7 +1733,7 @@ async function load() {
     lastLoad = Date.now(); loadErr = false;
     render();
   } catch (e) {
-    console.error(e); loadErr = true; renderLive();
+    console.error(e); loadErr = true; renderLive(); actualizarFicha();
     // si la base no responde, reintenta con espera al azar (20–60 s) para no golpearla todos a la vez
     if (!lastLoad) setTimeout(load, 20000 + Math.random() * 40000);
   }

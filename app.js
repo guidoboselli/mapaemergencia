@@ -355,8 +355,8 @@ const dark = matchMedia("(prefers-color-scheme: dark)").matches;
 // Fondo de calles: OpenStreetMap (libre, sin clave). Si falla, pasa solo a OSM Humanitario.
 const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Barrios: INE 2022';
 const TILES = [
-  { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", o: { maxZoom: 19, attribution: ATTR } },
-  { url: "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", o: { maxZoom: 19, subdomains: "abc", attribution: ATTR + ' · <a href="https://www.hotosm.org/">HOT</a>' } }
+  { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", o: { maxZoom: 19, updateWhenIdle: true, updateWhenZooming: false, attribution: ATTR } },
+  { url: "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", o: { maxZoom: 19, updateWhenIdle: true, updateWhenZooming: false, subdomains: "abc", attribution: ATTR + ' · <a href="https://www.hotosm.org/">HOT</a>' } }
 ];
 let tileIdx = 0, tileErr = 0, tileOk = 0;
 let base = L.tileLayer(TILES[0].url, TILES[0].o);
@@ -369,7 +369,7 @@ function wireTiles(l) {
     }
   });
 }
-wireTiles(base); base.addTo(map);
+
 const REPO = /^https:\/\//.test(C.REPO_URL || "") ? C.REPO_URL : "";
 map.attributionControl.setPrefix("Iniciativa ciudadana · <a href=\"terminos.html\" target=\"_blank\" rel=\"noopener\">Términos</a>" + (REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""));
 L.control.zoom({ position: "topright" }).addTo(map);
@@ -1756,7 +1756,9 @@ function etiquetas() {
 const zoomCls = () => { $("#map").classList.toggle("showlabels", map.getZoom() >= 14); etiquetas(); };
 map.on("zoomend", zoomCls);
 map.on("moveend", () => { if (map.getZoom() >= 14) etiquetas(); });
-map.fitBounds(layer.getBounds(), { paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80] });
+map.fitBounds(layer.getBounds(), { animate: false, paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80] });
+// Pedir calles solo para el encuadre final, sin descargar antes el zoom 12.
+wireTiles(base); base.addTo(map);
 zoomCls();
 render();
 load().then(() => { if (!POLL) store.subscribe(); retryPending(); });

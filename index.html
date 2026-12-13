@@ -79,7 +79,7 @@ button{cursor:pointer}
 </style>
 <header class="top" id="top">
   <div class="tl"><h1>Mapa de emergencia <span class="city">· Gran Asunción</span></h1>
-  <div class="live"><span class="dot" id="liveDot"></span><span id="liveTxt">Cargando…</span></div></div>
+  <div class="live"><span class="dot" id="liveDot"></span><span><span id="liveTxt">Cargando…</span><span id="liveStats"></span></span></div></div>
   <div class="clock" id="clock" hidden><b id="clockH"></b><span>de corte</span></div>
   <button class="info" id="openInfo" aria-label="Info útil y teléfonos"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 10v6M11 6.5v.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span>Info</span></button>
   <button class="info" id="shareTop" aria-label="Compartir el mapa"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="16" cy="5" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="11" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="17" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.3 9.8l5.4-3.2M8.3 12.2l5.4 3.2" stroke="currentColor" stroke-width="2"/></svg><span>Compartir</span></button>
@@ -90,10 +90,12 @@ button{cursor:pointer}
   <div class="demo" id="demo"><b>Prueba:</b> <span>datos solo en este equipo</span>
     <button id="demoSeed">Datos de ejemplo</button><button id="demoClear">Borrar</button></div>
   <nav class="filters" aria-label="Qué mostrar">
+    <span class="layerTitle">Mostrar en el mapa</span>
     <div class="frow capas" role="group" aria-label="Capas del mapa">
       <button class="capa" id="barBtn" aria-pressed="true">Barrios</button>
       <button class="capa" id="ptsBtn" aria-pressed="false">Puntos</button>
     </div>
+    <span class="layerTitle">Servicio</span>
     <div class="frow">
       <div class="seg" role="group" aria-label="Qué medir">
         <button data-mode="general" aria-pressed="true">General</button>
@@ -101,6 +103,7 @@ button{cursor:pointer}
         <button data-mode="agua" aria-pressed="false">Agua</button>
         <button data-mode="senal" aria-pressed="false">Señal</button>
       </div>
+      <label class="layerTitle" for="win">Período</label>
       <select id="win" aria-label="Período">
         <option value="0.5">30 min</option><option value="1">1 h</option><option value="2" selected>2 h</option><option value="3">3 h</option><option value="6">6 h</option>
         <option value="12">12 h</option><option value="24">24 h</option>
@@ -136,8 +139,6 @@ button{cursor:pointer}
 .pinbar .row{display:flex;gap:8px}
 @media(max-width:899px){
   body:has(#pin.show) .filters,body:has(#pin.show) #legend{display:none}
-  .capas .capa{gap:3px}
-  @media(max-width:350px){.capas .capa svg{display:none}}
   .pinbar .row{flex-direction:column}
   .pinbar .row .btn{flex:none;padding:8px 10px;line-height:1.25;overflow-wrap:anywhere}
   #pinCancel{background:transparent;color:light-dark(#bd2036,#ff8895);border:2px solid currentColor}
@@ -158,6 +159,11 @@ button{cursor:pointer}
 .pp .note{margin-top:8px;font-size:12.5px;color:#333;background:#f3f4f6;border-radius:6px;padding:6px 8px}
 </style>
 <div id="map" role="application" aria-label="Mapa de barrios del Gran Asunción"></div>
+<button id="openLayers" aria-haspopup="dialog" aria-controls="sheetLayers">
+  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
+  Capas <span id="activeView"></span>
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+</button>
 <div class="legend" id="legend"></div>
 <svg class="pin" id="pin" width="38" height="50" viewBox="0 0 38 50" aria-hidden="true"><path d="M19 49C19 49 3 29 3 18a16 16 0 0 1 32 0c0 11-16 31-16 31z" fill="#2563eb" stroke="#fff" stroke-width="3"/><circle cx="19" cy="18" r="6" fill="#fff"/></svg>
 <div class="pinbar" id="pinbar">
@@ -209,6 +215,64 @@ button{cursor:pointer}
 @media (min-width:900px){.nudge{left:auto;right:12px;width:400px}}
 </style>
 <div class="scrim" id="scrim"></div>
+<style>
+@media(min-width:900px){.soloMovil{display:none}}
+#openLayers,#summaryLive,.layerTitle{display:none}
+@media(max-width:899px){
+  .top{padding:calc(6px + var(--safe-t)) 12px 6px;gap:10px}
+  .top .info{min-width:44px}
+  .top .city,.top .clock,#liveStats,.leaflet-control.calles{display:none}
+  .live{font-size:12px}
+  #summaryLive{display:block;color:var(--mut);font-size:13px;margin:4px 0 12px}
+  #openLayers{display:flex;position:fixed;left:10px;z-index:900;align-items:center;gap:8px;
+    background:var(--bg);border:1px solid var(--line);border-radius:24px;box-shadow:0 2px 8px #0003;
+    min-height:44px;max-width:calc(100vw - 76px);padding:0 13px;font-size:15px;font-weight:650}
+  #openLayers svg{flex:none}
+  #openLayers svg:first-child{color:light-dark(#1d55ce,#8ab4ff)}
+  #activeView{border-left:1px solid var(--line);padding-left:9px;color:var(--mut);font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body:has(#pin.show) #openLayers,body:has(.leaflet-popup) #openLayers{display:none}
+  body:has(#pin.show) .leaflet-control.calles{display:block}
+  #legend{top:auto!important;bottom:calc(119px + var(--safe-b));max-width:calc(100vw - 20px);pointer-events:none}
+  #sheetLayers .filters{padding:0;border:none}
+  .layerTitle{display:block;font-size:14px;font-weight:650;margin:14px 0 7px}
+  #sheetLayers .capas{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #sheetLayers .capa{gap:9px;min-height:48px;justify-content:flex-start;padding:8px 11px;font-size:14px}
+  #sheetLayers .capa svg{display:block}
+  #sheetLayers .capa[aria-pressed=true]{color:light-dark(#164ec0,#93baff);border-color:currentColor}
+  #sheetLayers .capa[aria-pressed=true]::after{content:"✓";margin-left:auto}
+  #sheetLayers .seg button,#sheetLayers select,#sheetLayers .chip{min-height:44px}
+  #sheetLayers #ops{flex-wrap:wrap}
+  #sheetLayers .frow:has(.seg){flex-wrap:wrap}
+  #sheetLayers .capa.soloMovil{grid-column:1/-1}
+  #sheetLayers .capa.soloMovil small{font-size:12px;color:var(--mut);font-weight:400}
+  #sheetLayers .frow .layerTitle{margin:0;flex:1}
+  #sheetLayers #win{width:40%}
+  #layerHelp{margin-top:10px;font-size:14px}
+  #layerHelp summary{cursor:pointer;padding:10px 0;color:var(--mut)}
+  .layerActions{display:flex;gap:8px;position:sticky;bottom:0;background:var(--bg);padding-bottom:calc(12px + var(--safe-b))}
+  #sheetLayers .layerActions .btn{flex:1;padding:0 6px;font-size:15px}
+  #sheetLayers{padding-bottom:0}
+  #sheetLayers .seg{flex-basis:100%}
+  #sheetLayers .btn{width:100%;margin-top:12px}
+  #layerKey{font-size:13px;line-height:1.7;color:var(--mut);margin-top:12px}
+  #layerKey b{display:block;color:var(--ink)}
+  #layerKey i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px}
+  #layerKey i.ar{border:2px solid;border-radius:50%}
+  #layerKey .frs{display:block}
+  #layerKey>div{display:inline-block;margin-right:12px}
+  #layerKey .frl{display:block}
+}
+</style>
+<section class="sheet" id="sheetLayers" aria-labelledby="hLayers" role="dialog" aria-modal="true" inert>
+  <div class="grab"></div>
+  <div class="sh"><h2 id="hLayers">Capas del mapa</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div id="layerControls"></div>
+  <details id="layerHelp"><summary>Cómo leer los colores</summary><div id="layerKey"></div></details>
+  <div class="layerActions">
+    <button class="btn ghost" id="fitArea">Toda la zona</button>
+    <button class="btn primary" data-close>Ver mapa</button>
+  </div>
+</section>
 
 <style>
 .loc{display:flex;align-items:center;gap:10px;background:var(--bg2);border-radius:12px;padding:12px;margin-bottom:6px}
@@ -388,6 +452,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 <section class="sheet" id="sheetList" aria-labelledby="hList" role="dialog" aria-modal="true">
   <div class="grab"></div>
   <div class="sh"><h2 id="hList">Resumen</h2><a class="btn primary infhead" href="informe.html" target="_blank" rel="noopener">Ver informe en vivo</a><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div id="summaryLive"></div>
   <div class="perres"><div class="perchips" id="perRes" role="group" aria-label="Período"></div></div>
   <p class="perexp" id="perExp"></p>
   <div class="novres" id="novRes" hidden></div>

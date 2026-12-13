@@ -303,10 +303,12 @@ function renderLive() {
   $("#liveDot").classList.toggle("on", live);
   // si el canal en vivo está lleno o caído pero los datos cargan, se actualiza cada pocos minutos
   const pre = live ? (DEMO ? "Prueba" : "En vivo") : lastLoad ? (POLL ? "Actualizado " + agoShort(lastPoll || lastLoad) : "Se actualiza cada 3 min") : loadErr ? "Reconectando…" : slowLoad ? "Cargando reportes…" : "Conectando…";
-  if (!STATS) { $("#liveTxt").textContent = pre; return; }
-  $("#liveTxt").textContent = STATS.vecinos < 25
-    ? pre + " · " + fmt(STATS.vecinos) + " vecinos reportaron. ¡Sumate!"
-    : pre + " · " + fmt(STATS.vecinos) + " vecinos · " + fmt(STATS.ultima_hora) + " en la última hora";
+  $("#liveTxt").textContent = pre;
+  const cifras = !STATS ? "" : STATS.vecinos < 25
+    ? fmt(STATS.vecinos) + " vecinos reportaron. ¡Sumate!"
+    : fmt(STATS.vecinos) + " vecinos · " + fmt(STATS.ultima_hora) + " en la última hora";
+  $("#liveStats").textContent = cifras ? " · " + cifras : "";
+  $("#summaryLive").textContent = [cifras, $("#clock").hidden ? "" : $("#clockH").textContent + " desde el corte"].filter(Boolean).join(" · ");
 }
 async function loadStats() { try { STATS = await store.stats(); renderLive(); renderStatsBox(); if (typeof renderArbRes === "function") renderArbRes(); } catch (e) { console.error(e); } }
 function current() {
@@ -480,20 +482,16 @@ function renderLegend() {
     const h = legendFull(); $("#legend").classList.add("full"); $("#legend").innerHTML = h; $("#legend").style.display = h ? "" : "none"; return;
   }
   $("#legend").classList.remove("full");
-  // compacta: una fila de colores y, debajo, la intensidad por frescura (ocupa ~45 px en vez de ~150)
-  const t = { general: "", luz: "Sin luz", agua: "Sin agua", senal: view.op ? "Señal " + view.op : "Sin señal" }[view.mode];
-  const r = view.mode === "general"
+  const servicio = view.op || { general: "General", luz: "Sin luz", agua: "Sin agua", senal: "Sin señal" }[view.mode];
+  $("#activeView").textContent = servicio + " · " + perShort();
+  $("#layerKey").innerHTML = legendFull();
+  $("#layerHelp").hidden = !$("#layerKey").textContent;
+  const colores = view.mode === "general"
     ? [["bad", "Crítico"], ["mid", "Complicado"], ["ok", "Bien"]]
-    : [["bad", "60% o más"], ["mid", "30–59%"], ["ok", "&lt;30%"]];
-  const it = (bg, l) => `<span><i style="background:${bg}"></i>${l}</span>`;
-  const est = view.bar || view.pts
-    ? `<div class="l1">${t ? `<b>${esc(t)}</b>` : ""}${r.map(([c, l]) => it(COL[c], l)).join("")}</div>` +
-      `<div class="l2">${it(COL.nd, "Pocos datos")}${view.bar ? `<span><span class="fr">${FRESCO.map((o) => `<i style="background:${COL.mid};opacity:${o}"></i>`).join("")}</span>Más fuerte = más reciente</span>` : ""}</div>`
-    : "";
-  const arb = typeof arbOn !== "undefined" && arbOn
-    ? `<div class="l1"><b>Árboles</b>${[[1, "Vereda"], [2, "Carril"], [3, "Corta paso"], [4, "Cables"]].map(([v, l]) => `<span><i class="ar" style="border-color:${ARB_COL[v]}"></i>${l}</span>`).join("")}</div>` : "";
-  $("#legend").innerHTML = est + arb;
-  $("#legend").style.display = est || arb ? "" : "none";
+    : [["bad", "≥60%"], ["mid", "30–59%"], ["ok", "&lt;30%"]];
+  colores.push(["nd", "Pocos datos"]);
+  $("#legend").innerHTML = '<div class="l1">' + colores.map(([c, l]) => `<span><i style="background:${COL[c]}"></i>${l}</span>`).join("") + "</div>";
+  $("#legend").style.display = view.bar || view.pts ? "" : "none";
 }
 
 /* ---------- Resumen: período, novedad y ciudades ---------- */
@@ -895,7 +893,7 @@ function layout() {
   const h = $("#top").offsetHeight;
   $("#chrome").style.top = h + "px";
   const top = h + $("#chrome").offsetHeight;
-  $("#legend").style.top = top + 10 + "px";
+  $("#legend").style.top = $("#openLayers").style.top = top + 10 + "px";
   TOPPAD = top + 12;
   // Los avisos de conexión pueden cambiar el alto de la cabecera con una ficha abierta.
   if (popupB) {
@@ -912,13 +910,30 @@ layoutObs.observe($("#top")); layoutObs.observe($("#chrome"));
 /* ---------- hojas (sheets) ---------- */
 function openSheet(id) {
   closeSheets(true);
+  if (id === "#sheetLayers") $(id).inert = false;
   $(id).classList.add("show"); $("#scrim").classList.add("show");
-  setTimeout(() => $(id).querySelector(".x").focus({ preventScroll: true }), 260);
+  setTimeout(() => {
+    if ($(id).classList.contains("show")) $(id).querySelector(".x").focus({ preventScroll: true });
+  }, 260);
 }
 function closeSheets(keepScrim) {
+  if ($("#sheetLayers").classList.contains("show")) {
+    $("#sheetLayers").inert = true;
+    if (!keepScrim) $("#openLayers").focus({ preventScroll: true });
+  }
   $$(".sheet").forEach((s) => s.classList.remove("show"));
   if (!keepScrim) $("#scrim").classList.remove("show");
 }
+// Un solo juego de filtros conserva el estado al rotar o cambiar el ancho.
+function ubicarFiltros() {
+  if (LEG_ANCHA.matches && $("#sheetLayers").classList.contains("show")) closeSheets();
+  $(LEG_ANCHA.matches ? "#chrome" : "#layerControls").append($(".filters"));
+  layout();
+}
+LEG_ANCHA.addEventListener("change", ubicarFiltros);
+ubicarFiltros();
+$("#openLayers").addEventListener("click", () => openSheet("#sheetLayers"));
+$("#fitArea").addEventListener("click", () => { closeSheets(); encuadrarZona(); });
 $("#scrim").addEventListener("click", () => closeSheets());
 $$("[data-close]").forEach((b) => b.addEventListener("click", () => closeSheets()));
 addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
@@ -1798,7 +1813,13 @@ calles.onAdd = () => {
   const btn = L.DomUtil.create("button", "calles");
   btn.type = "button";
   L.DomEvent.disableClickPropagation(btn);
+  const callesMovil = document.createElement("button");
+  callesMovil.className = "capa soloMovil";
+  callesMovil.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 2 3 22M16 2l5 20M12 3v4m0 3v4m0 3v4"/></svg>Calles <small>Usa más datos</small>';
+  callesMovil.addEventListener("click", () => btn.click());
+  $(".capas").append(callesMovil);
   function mostrar(on) {
+    callesMovil.setAttribute("aria-pressed", on);
     if (on) base.addTo(map);
     else base.remove();
     btn.setAttribute("aria-pressed", on);

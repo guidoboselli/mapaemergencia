@@ -152,12 +152,14 @@ button{cursor:pointer}
 .ficha-barrio .leaflet-popup-content-wrapper,.ficha-barrio .leaflet-popup-tip{background:var(--bg);color:var(--ink)}
 .ficha-barrio .leaflet-popup-content-wrapper{border-radius:18px;overflow:hidden;box-shadow:0 5px 22px #0004}
 .ficha-barrio .leaflet-popup-content{margin:0;width:min(344px,100vw - 36px)!important;overscroll-behavior:contain}
-#map .ficha-barrio .leaflet-popup-close-button{top:6px;right:6px;border-radius:50%;color:var(--ink);background:var(--bg2)}
-.barrio{padding:14px 16px 6px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.barrio header{padding-right:36px}
+#map .ficha-barrio .leaflet-popup-close-button{z-index:3;top:6px;right:6px;border-radius:50%;color:var(--ink);background:var(--bg2)}
+.barrio{padding:0 16px 6px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.barrio header{position:sticky;top:0;z-index:2;background:var(--bg);padding:14px 36px 6px 0}
+@media(max-height:440px){.barrio header{position:static}.barrio summary{scroll-margin-top:0}}
+.barrio summary{scroll-margin-top:86px}
 .barrio .municipio,.b-meta,.b-servicio small,.b-estado{font-size:13px;color:var(--mut)}
 .barrio h3{margin:1px 0 0;font-size:21px;line-height:1.2;letter-spacing:-.3px}
-.b-meta{margin-top:5px}
+.b-meta{margin-top:1px}
 .b-estado,.b-aviso{background:var(--bg2);border-radius:10px;margin:10px 0;padding:10px 12px}
 .b-aviso{font-size:13px;border-left:3px solid var(--mid)}
 .b-aviso b{color:light-dark(#b61d32,#ff8b98)}

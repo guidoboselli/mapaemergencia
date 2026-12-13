@@ -410,7 +410,7 @@ function popupHtml(f) {
     </div>`;
   };
   const avisos = [];
-  if (loadErr) avisos.push("Sin conexión con la base. Mostrando la última actualización.");
+  if (loadErr) avisos.push("No se pudo actualizar. Se muestran los últimos datos recibidos.");
   if (a.n < MIN) avisos.push("Pocos reportes. Estos datos pueden no representar al barrio.");
   if (frescura(a) === 2) avisos.push("Sin reportes nuevos hace más de 3 h.");
   const ab = ARBOL_ON ? arbolPorBarrio()[id] : null;
@@ -444,11 +444,11 @@ function popupHtml(f) {
 }
 // el recuadro del barrio queda abierto cuando llegan reportes nuevos: se actualiza su contenido
 // (idea y solución de @curcov, PR #1)
-let popupFeat = null, popupB = null;
+let popupFeat = null, popupB = null, ultimoHtml = "";
 function espacioFicha() {
   return {
     className: "ficha-barrio", maxWidth: Math.min(344, innerWidth - 36),
-    maxHeight: Math.max(100, Math.min(Math.round(innerHeight * 0.55), innerHeight - TOPPAD - 135)),
+    maxHeight: Math.max(100, Math.min(Math.round(innerHeight * 0.68), innerHeight - TOPPAD - 135)),
     autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90]
   };
 }
@@ -456,12 +456,21 @@ function openPopup(f, latlng) {
   loadCambios();
   const ficha = document.createElement("article");
   ficha.className = "barrio";
-  ficha.innerHTML = ficha.dataset.html = popupHtml(f);
+  ultimoHtml = popupHtml(f);
+  ficha.innerHTML = ultimoHtml;
   const p = L.popup(espacioFicha())
     .setLatLng(latlng || layer.getLayers().find((l) => l.feature === f).getBounds().getCenter())
     .setContent(ficha);
   ficha.addEventListener("toggle", (e) => {
-    if (p.isOpen() && e.target.tagName === "DETAILS") p.update();
+    if (!p.isOpen() || e.target.tagName !== "DETAILS") return;
+    const foco = document.activeElement;
+    p.update();
+    if (ficha.contains(foco)) foco.focus({ preventScroll: true });
+    if (e.target.open) {
+      const contenedor = ficha.parentElement;
+      const exceso = e.target.getBoundingClientRect().bottom - contenedor.getBoundingClientRect().bottom;
+      if (exceso > 0) contenedor.scrollTop += exceso + 6;
+    }
   }, true);
   p.openOn(map);   // cierra el anterior (y dispara su popupclose) antes de registrar este
   popupFeat = f; popupB = p;
@@ -499,14 +508,16 @@ function renderMap() {
 function actualizarFicha() {
   if (!popupB || !popupFeat) return;
   const ficha = popupB.getContent(), html = popupHtml(popupFeat);
-  if (html === ficha.dataset.html) return;
+  if (html === ultimoHtml) return;
+  ultimoHtml = html;
+  const foco = ficha.contains(document.activeElement) && document.activeElement.closest("details")?.dataset.seccion;
   const abiertas = [...ficha.querySelectorAll("details[open]")].map((d) => d.dataset.seccion);
   const scroll = ficha.parentElement.scrollTop;
   ficha.innerHTML = html;
-  ficha.dataset.html = html;
   for (const d of ficha.querySelectorAll("details")) d.open = abiertas.includes(d.dataset.seccion);
   popupB.update();
   ficha.parentElement.scrollTop = scroll;
+  if (foco) ficha.querySelector(`[data-seccion="${foco}"] summary`)?.focus({ preventScroll: true });
 }
 // Leyenda: completa en pantallas anchas (compu) y compacta en celulares, donde el espacio vale más
 const LEG_ANCHA = matchMedia("(min-width: 900px)");

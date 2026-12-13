@@ -353,7 +353,7 @@ const colorFor = (v) => (v == null ? COL.nd : v >= 0.6 ? COL.bad : v >= 0.3 ? CO
 const map = L.map("map", { zoomControl: false, preferCanvas: true, attributionControl: true }).setView([-25.31, -57.56], 12);
 const dark = matchMedia("(prefers-color-scheme: dark)").matches;
 // Fondo de calles: OpenStreetMap (libre, sin clave). Si falla, pasa solo a OSM Humanitario.
-const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Barrios: INE 2022';
+const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 const TILES = [
   { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", o: { maxZoom: 19, updateWhenIdle: true, updateWhenZooming: false, attribution: ATTR } },
   { url: "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", o: { maxZoom: 19, updateWhenIdle: true, updateWhenZooming: false, subdomains: "abc", attribution: ATTR + ' · <a href="https://www.hotosm.org/">HOT</a>' } }
@@ -363,7 +363,7 @@ let base = L.tileLayer(TILES[0].url, TILES[0].o);
 function wireTiles(l) {
   l.on("tileload", () => tileOk++);
   l.on("tileerror", () => {
-    if (++tileErr >= 4 && tileOk < 2 && tileIdx < TILES.length - 1) {
+    if (map.hasLayer(l) && ++tileErr >= 4 && tileOk < 2 && tileIdx < TILES.length - 1) {
       map.removeLayer(l); tileIdx++; tileErr = tileOk = 0;
       base = L.tileLayer(TILES[tileIdx].url, TILES[tileIdx].o); wireTiles(base); base.addTo(map).bringToBack();
     }
@@ -371,7 +371,7 @@ function wireTiles(l) {
 }
 
 const REPO = /^https:\/\//.test(C.REPO_URL || "") ? C.REPO_URL : "";
-map.attributionControl.setPrefix("Iniciativa ciudadana · <a href=\"terminos.html\" target=\"_blank\" rel=\"noopener\">Términos</a>" + (REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""));
+map.attributionControl.setPrefix("Barrios: INE 2022 · Iniciativa ciudadana · <a href=\"terminos.html\" target=\"_blank\" rel=\"noopener\">Términos</a>" + (REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""));
 L.control.zoom({ position: "topright" }).addTo(map);
 let AGG = aggregate();
 const layer = L.geoJSON(window.BARRIOS, {
@@ -1758,7 +1758,30 @@ map.on("zoomend", zoomCls);
 map.on("moveend", () => { if (map.getZoom() >= 14) etiquetas(); });
 map.fitBounds(layer.getBounds(), { animate: false, paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80] });
 // Pedir calles solo para el encuadre final, sin descargar antes el zoom 12.
-wireTiles(base); base.addTo(map);
+wireTiles(base);
+const red = navigator.connection;
+const ahorrar = red && (red.saveData || ["slow-2g", "2g", "3g"].includes(red.effectiveType));
+const calles = L.control({ position: "topright" });
+calles.onAdd = () => {
+  const btn = L.DomUtil.create("button", "calles");
+  btn.type = "button";
+  L.DomEvent.disableClickPropagation(btn);
+  function mostrar(on) {
+    if (on) base.addTo(map);
+    else base.remove();
+    btn.setAttribute("aria-pressed", on);
+    btn.textContent = on ? "Calles ✓" : "Ver calles";
+    btn.title = on ? "Ocultar calles para ahorrar datos" : "Descargar el mapa de calles";
+  }
+  mostrar(ls.get("sb_calles", !ahorrar));
+  btn.addEventListener("click", () => {
+    const on = !map.hasLayer(base);
+    ls.set("sb_calles", on);
+    mostrar(on);
+  });
+  return btn;
+};
+calles.addTo(map);
 zoomCls();
 render();
 load().then(() => { if (!POLL) store.subscribe(); retryPending(); });

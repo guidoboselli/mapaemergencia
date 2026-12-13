@@ -113,6 +113,8 @@ button{cursor:pointer}
 <style>
 #map{position:fixed;inset:0;z-index:1;background:var(--bg2)}
 .leaflet-container{font:inherit}
+.calles{background:var(--bg);color:var(--ink);font-size:12px;font-weight:650;border:1px solid var(--line);border-radius:9px;padding:0 8px;min-height:44px;box-shadow:0 1px 4px #0002}
+.calles[aria-pressed=false]{background:var(--acc);color:#fff}
 .leaflet-bottom{bottom:calc(74px + var(--safe-b))}.leaflet-control-attribution{font-size:11px;border-radius:6px 0 0 6px}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}}
 :root[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}

@@ -392,42 +392,77 @@ const ptsLayer = L.layerGroup();
 if (view.pts) ptsLayer.addTo(map);
 
 function popupHtml(f) {
-  const a = AGG[f.properties.id];
-  const rows = [];
-  if (a.n) {
-    rows.push(["Sin luz", a.luz0, a.n], ["Sin agua", a.agua0, a.n], ["Sin señal", a.sen0, a.n], ["Señal va y viene", a.sen1, a.n]);
+  const { id, nombre, ciudad } = f.properties, a = AGG[id];
+  const titulo = `<header><div class="municipio">${esc(ciudad || "Asunción")}</div><h3>${esc(nombre)}</h3></header>`;
+  if (!a.n) {
+    const estado = loadErr ? "No se pudieron cargar los reportes. Reintentando…"
+      : lastLoad || DEMO ? "Sin reportes en " + perTxt() : "Cargando reportes…";
+    return titulo + `<div class="b-estado" role="status">${estado}</div>`;
   }
-  const opRows = OPS.filter((o) => a.ops[o]).map((o) => { const l = a.ops[o].l; return `<tr><td>${opDot(o)}${esc(o)}</td><td>${l[2]} buena · ${l[1]} va y viene · ${l[0]} sin</td></tr>`; }).join("");
+
+  const fila = (icono, etiqueta, cantidad, intermitente = false) => {
+    const fraccion = cantidad / a.n;
+    const color = a.n < MIN ? COL.nd : intermitente ? COL.mid : COL.bad;
+    return `<div class="b-servicio">
+      ${ico(icono, 18, "currentColor")}<span>${etiqueta}</span>
+      <small>${fmt(cantidad)} de ${fmt(a.n)}</small><strong>${pct(fraccion)}</strong>
+      <div class="b-barra" aria-hidden="true"><i style="width:${fraccion * 100}%;background:${color}"></i></div>
+    </div>`;
+  };
+  const avisos = [];
+  if (loadErr) avisos.push("Sin conexión con la base. Mostrando la última actualización.");
+  if (a.n < MIN) avisos.push("Pocos reportes. Estos datos pueden no representar al barrio.");
+  if (frescura(a) === 2) avisos.push("Sin reportes nuevos hace más de 3 h.");
+  const ab = ARBOL_ON ? arbolPorBarrio()[id] : null;
+  if (ab) avisos.push(`Árboles caídos en ${ab.cuadras} punto${ab.cuadras === 1 ? "" : "s"} confirmado${ab.cuadras === 1 ? "" : "s"}` +
+    (ab.graves ? ` · <b>${ab.graves} urgente${ab.graves === 1 ? "" : "s"}</b>` : ""));
+
   const cut = Date.now() - view.hours * 3600e3;
-  const cb = CAMBIOS.filter((c) => c.barrio_id === f.properties.id && c.servicio === "luz" && new Date(c.created_at).getTime() >= cut);
-  const v1 = cb.filter((c) => c.cambio === "volvio").length, v0 = cb.length - v1;
-  const ab = ARBOL_ON ? arbolPorBarrio()[f.properties.id] : null;
-  const arow = ab ? `<tr><td>Árboles confirmados</td><td>${ab.cuadras} punto${ab.cuadras > 1 ? "s" : ""}${ab.graves ? ` · <span style="color:#d7263d">${ab.graves} urgente${ab.graves > 1 ? "s" : ""}</span>` : ""}</td></tr>` : "";
-  const crow = arow + (v1 || v0 ? `<tr><td>Cambios de luz (${perShort()})</td><td><span style="color:#1f9d55">▲ ${v1} volvió</span> · <span style="color:#d7263d">▼ ${v0} se cortó</span></td></tr>` : "");
-  const hrow = crow + (a.hmed != null ? `<tr><td>Sin luz desde el corte</td><td>${a.hrs.length} vecinos</td></tr>` : "") +
-    (a.rec ? `<tr><td>Volvió y se cortó otra vez</td><td>${a.rec} vecino${a.rec > 1 ? "s" : ""}</td></tr>` : "");
-  const sinDatos = lastLoad || DEMO ? "Sin reportes en " + perTxt()
-    : loadErr ? "No se pudieron cargar los reportes. Reintentando…" : "Cargando reportes…";
-  return `<div class="pp"><h3>${esc(nomB(f))}</h3>
-    <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : sinDatos}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}${a.n && frescura(a) === 2 ? " · color tenue: sin reportes nuevos hace más de 3 h" : ""}</div>
-    ${a.n ? `<table>${rows.map(([t, x, n]) => `<tr><td>${t}</td><td>${pct(x / n)} (${x}/${n})</td></tr>`).join("")}${hrow}${opRows}</table>` : ""}
-  </div>`;
+  const cambios = CAMBIOS.filter((c) => c.barrio_id === id && c.servicio === "luz" && Date.parse(c.created_at) >= cut);
+  const volvio = cambios.filter((c) => c.cambio === "volvio").length;
+  const luz = [
+    ["Volvió la luz", volvio], ["Se cortó la luz", cambios.length - volvio],
+    ["Sin luz desde el corte", a.hrs.length], ["Volvió y se cortó otra vez", a.rec]
+  ].filter(([, n]) => n).map(([texto, n]) => `<div class="b-cambio">${texto}<b>${fmt(n)}</b></div>`).join("");
+  const ops = OPS.filter((o) => a.ops[o]).map((o) => {
+    const [sin, variable, buena] = a.ops[o].l;
+    return `<tr${o === view.op ? ' class="elegida"' : ""}><th scope="row">${opDot(o)}${esc(o)}</th><td>${buena}</td><td>${variable}</td><td>${sin}</td></tr>`;
+  }).join("");
+  return titulo + `
+    <div class="b-meta">${fmt(a.n)} reporte${a.n === 1 ? "" : "s"} en ${perShort()} · Último ${ago(a.last)}</div>
+    ${avisos.map((texto) => `<div class="b-aviso">${texto}</div>`).join("")}
+    <div class="b-medidas">
+      ${fila("carga", "Sin luz", a.luz0)}
+      ${fila("agua", "Sin agua", a.agua0)}
+      ${fila("internet", "Sin señal", a.sen0)}
+      ${fila("internet", "Señal inestable", a.sen1, true)}
+    </div>
+    ${luz ? `<details data-seccion="luz"><summary>Detalle de luz</summary>${luz}</details>` : ""}
+    ${ops ? `<details data-seccion="senal"><summary>Señal por operadora</summary>
+      <table aria-label="Reportes de señal por operadora"><thead><tr><th>Empresa</th><th>Buena</th><th>Inestable</th><th>Sin señal</th></tr></thead>
+      <tbody>${ops}</tbody></table></details>` : ""}`;
 }
 // el recuadro del barrio queda abierto cuando llegan reportes nuevos: se actualiza su contenido
 // (idea y solución de @curcov, PR #1)
 let popupFeat = null, popupB = null;
 function espacioFicha() {
   return {
-    maxWidth: Math.min(280, innerWidth - 56),
+    className: "ficha-barrio", maxWidth: Math.min(344, innerWidth - 36),
     maxHeight: Math.max(100, Math.min(Math.round(innerHeight * 0.55), innerHeight - TOPPAD - 135)),
     autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90]
   };
 }
 function openPopup(f, latlng) {
   loadCambios();
+  const ficha = document.createElement("article");
+  ficha.className = "barrio";
+  ficha.innerHTML = ficha.dataset.html = popupHtml(f);
   const p = L.popup(espacioFicha())
     .setLatLng(latlng || layer.getLayers().find((l) => l.feature === f).getBounds().getCenter())
-    .setContent(popupHtml(f));
+    .setContent(ficha);
+  ficha.addEventListener("toggle", (e) => {
+    if (p.isOpen() && e.target.tagName === "DETAILS") p.update();
+  }, true);
   p.openOn(map);   // cierra el anterior (y dispara su popupclose) antes de registrar este
   popupFeat = f; popupB = p;
 }
@@ -462,7 +497,16 @@ function renderMap() {
   actualizarFicha();
 }
 function actualizarFicha() {
-  if (popupB && popupFeat) { const h = popupHtml(popupFeat); if (h !== popupB.getContent()) popupB.setContent(h); }
+  if (!popupB || !popupFeat) return;
+  const ficha = popupB.getContent(), html = popupHtml(popupFeat);
+  if (html === ficha.dataset.html) return;
+  const abiertas = [...ficha.querySelectorAll("details[open]")].map((d) => d.dataset.seccion);
+  const scroll = ficha.parentElement.scrollTop;
+  ficha.innerHTML = html;
+  ficha.dataset.html = html;
+  for (const d of ficha.querySelectorAll("details")) d.open = abiertas.includes(d.dataset.seccion);
+  popupB.update();
+  ficha.parentElement.scrollTop = scroll;
 }
 // Leyenda: completa en pantallas anchas (compu) y compacta en celulares, donde el espacio vale más
 const LEG_ANCHA = matchMedia("(min-width: 900px)");

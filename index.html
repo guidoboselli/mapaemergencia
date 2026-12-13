@@ -149,6 +149,36 @@ button{cursor:pointer}
 #map .leaflet-popup-close-button{width:40px;height:40px;font:24px/40px system-ui}
 .pp h3{padding-right:24px}
 .leaflet-popup-content{margin:12px 14px;font-size:14px;line-height:1.45;min-width:210px}
+.ficha-barrio .leaflet-popup-content-wrapper,.ficha-barrio .leaflet-popup-tip{background:var(--bg);color:var(--ink)}
+.ficha-barrio .leaflet-popup-content-wrapper{border-radius:18px;overflow:hidden;box-shadow:0 5px 22px #0004}
+.ficha-barrio .leaflet-popup-content{margin:0;width:min(344px,100vw - 36px)!important;overscroll-behavior:contain}
+#map .ficha-barrio .leaflet-popup-close-button{top:6px;right:6px;border-radius:50%;color:var(--ink);background:var(--bg2)}
+.barrio{padding:14px 16px 6px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.barrio header{padding-right:36px}
+.barrio .municipio,.b-meta,.b-servicio small,.b-estado{font-size:13px;color:var(--mut)}
+.barrio h3{margin:1px 0 0;font-size:21px;line-height:1.2;letter-spacing:-.3px}
+.b-meta{margin-top:5px}
+.b-estado,.b-aviso{background:var(--bg2);border-radius:10px;margin:10px 0;padding:10px 12px}
+.b-aviso{font-size:13px;border-left:3px solid var(--mid)}
+.b-aviso b{color:light-dark(#b61d32,#ff8b98)}
+.b-medidas{display:grid;gap:10px;margin:14px 0}
+.b-servicio{display:grid;grid-template-columns:18px 1fr auto 48px;gap:4px 7px;align-items:center;font-weight:600}
+.b-servicio small{font-weight:400}
+.b-servicio strong{text-align:right;font-size:16px}
+.b-barra{grid-column:1/-1;background:var(--line);height:5px;border-radius:5px;overflow:hidden}
+.b-barra i{display:block;height:100%;border-radius:inherit}
+.barrio details{border-top:1px solid var(--line)}
+.barrio summary{min-height:46px;font-weight:600;display:flex;align-items:center;justify-content:space-between;cursor:pointer}
+.barrio summary::-webkit-details-marker{display:none}
+.barrio summary::after{content:"";width:7px;height:7px;border:solid var(--mut);border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:4px}
+.barrio details[open] summary::after{transform:rotate(225deg)}
+.barrio details[open]{padding-bottom:10px}
+.b-cambio{display:flex;justify-content:space-between;gap:8px;padding:4px 0}
+.barrio table{width:100%;border-collapse:collapse;text-align:center;font-size:13px}
+.barrio th,.barrio td{padding:6px 2px}
+.barrio thead{color:var(--mut);font-size:12px}
+.barrio th:first-child{text-align:left}
+.barrio .elegida{background:var(--bg2)}
 .pp h3{margin:0 0 2px;font-size:16px}
 .pp .m{color:#5b6570;font-size:12.5px;margin-bottom:8px}
 .pp table{width:100%;border-collapse:collapse;font-size:13.5px}

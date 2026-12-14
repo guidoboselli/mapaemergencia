@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es-PY">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#14181d">
+<title>Prototipo de avisos · Mapa de emergencia</title>
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="manifest" href="/avisos/manifest.webmanifest">
+<link rel="stylesheet" href="/avisos/ui.css">
+</head>
+<body class="clima-preview">
+<main>
+  <p class="clima-badge">DEMOSTRACIÓN SIN DATOS REALES</p>
+  <h1>Mapa de emergencia · Avisos del tiempo</h1>
+  <p>Prototipo aislado. No muestra reportes del mapa, no consulta fuentes en vivo y no pide tu ubicación.</p>
+  <button type="button" class="clima-launch" id="climaOpen" aria-label="Avisos del tiempo" hidden>Abrir avisos del tiempo</button>
+</main>
+<dialog id="climaDialog" class="clima" aria-labelledby="climaTitulo">
+  <div class="clima-head"><div><span class="clima-badge">PRUEBA LOCAL · NO ES UNA ALERTA REAL</span><h2 id="climaTitulo">Avisos del tiempo</h2></div>
+    <form method="dialog"><button type="submit" class="clima-close" aria-label="Cerrar avisos">×</button></form></div>
+  <p>Recibí avisos nacionales, sin compartir tu ubicación ni crear una cuenta. En esta copia solo hay ejemplos ficticios.</p>
+  <div class="clima-controls">
+    <button type="button" id="climaActivar" class="clima-main">Activar avisos</button>
+    <button type="button" id="climaInstalar">Cómo instalar el mapa</button>
+    <button type="button" id="climaProbar" hidden>Simular notificación</button>
+    <button type="button" id="climaDesactivar" hidden>Desactivar avisos</button>
+  </div>
+  <div id="climaGuia" class="clima-guide" hidden></div>
+  <p id="climaStatus" role="status" aria-live="polite"></p>
+  <section aria-labelledby="climaEj">
+    <h3 id="climaEj">Ejemplos de avisos vigentes</h3>
+    <div id="climaLista"><p>Cargando avisos de prueba…</p></div>
+  </section>
+  <p class="clima-links"><a href="https://www.meteorologia.gov.py/avisos/" target="_blank" rel="noopener noreferrer">Avisos oficiales de la DMH</a> · <a href="https://www.meteorologia.gov.py/radar/" target="_blank" rel="noopener noreferrer">Radar oficial</a></p>
+</dialog>
+<script src="/avisos/ui.js"></script>
+</body>
+</html>

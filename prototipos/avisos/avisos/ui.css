@@ -1,0 +1,22 @@
+#climaOpen[hidden], .clima [hidden] {display:none !important}
+.clima {color:var(--ink);background:var(--bg);width:min(540px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:18px;border:1px solid var(--line);border-radius:16px}
+.clima::backdrop {background:rgba(10,16,26,.66)}
+.clima-head {display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.clima h2 {margin:.35rem 0 0;font-size:1.45rem}
+.clima h3 {margin:.5rem 0;font-size:1.04rem}
+.clima p {margin:.55rem 0;line-height:1.45}
+.clima-badge {display:inline-block;background:#ffe7a5;color:#4e3300;border-radius:5px;padding:.24rem .4rem;font-size:.7rem;font-weight:700}
+.clima-controls {display:flex;gap:8px;flex-wrap:wrap;margin:.8rem 0}
+.clima button {min-height:44px;padding:6px 11px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);border-radius:8px;font:inherit;cursor:pointer}
+.clima button.clima-main {background:#174ab8;color:#fff;font-weight:700}
+.clima button.clima-close {min-width:44px;font-size:1.3rem}
+.clima button:disabled {opacity:.58;cursor:default}
+.clima-guide,.clima-card {padding:.65rem .75rem;border:1px solid var(--line);border-radius:9px;background:var(--bg2);margin:.6rem 0}
+.clima-guide ol {padding-inline-start:1.4rem;margin:.4rem 0}
+.clima-guide li {margin:.28rem 0}
+.clima-card p,.clima-links,.clima-guide p {font-size:.91rem}
+.clima a {color:light-dark(#174ab8,#aec7ff)}
+.clima-preview {color-scheme:dark; --ink:#f0f3f8; --bg:#14181d; --bg2:#20262e; --line:#46515d; margin:0; background:var(--bg); color:var(--ink); font:1rem system-ui,sans-serif}
+.clima-preview main {box-sizing:border-box; width:min(100%,42rem); margin:2rem auto; padding:1rem}
+.clima-preview h1 {font-size:clamp(1.45rem,4vw,2rem)}
+.clima-launch {min-height:44px; color:#fff; background:#174ab8; border:1px solid #567ebe; border-radius:8px; padding:.5rem .9rem; font:inherit; cursor:pointer}

@@ -1,0 +1,17 @@
+{
+  "name": "mapa-avisos-local",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node avisos-local/server.mjs",
+    "test": "node --test avisos-local/*.test.mjs"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "web-push": "^4.0.0"
+  }
+}

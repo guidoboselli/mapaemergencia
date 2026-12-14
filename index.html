@@ -43,6 +43,7 @@ button{cursor:pointer}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<style>#sheetReport [data-report-question][hidden],#rtabs.demo-context-hidden{display:none!important}.seg button:disabled:not([aria-pressed="true"]){opacity:.48}</style>
 </head>
 <body>
 
@@ -265,12 +266,12 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
       <button class="btn ghost" id="gpsBtn">Usar mi GPS</button>
       <button class="btn ghost" id="pickBtn">Marcar en el mapa</button>
     </div>
-    <div class="q"><span>¿Tenés luz?</span><div class="yn" data-q="luz"><button data-v="1" aria-pressed="false">Sí, tengo</button><button data-v="0" aria-pressed="false">No tengo</button></div>
+    <div class="q" data-report-question="luz"><span>¿Tenés luz?</span><div class="yn" data-q="luz"><button data-v="1" aria-pressed="false">Sí, tengo</button><button data-v="0" aria-pressed="false">No tengo</button></div>
       <div class="desde" id="desde" hidden><div class="dl2">¿Desde cuándo estás sin luz?</div><div class="opsel" id="desdeSel"></div></div></div>
-    <div class="q"><span>¿Tenés agua?</span><div class="yn" data-q="agua"><button data-v="1" aria-pressed="false">Sí, tengo</button><button data-v="0" aria-pressed="false">No tengo</button></div></div>
-    <div class="q"><span>¿Cómo está tu señal de celular?</span><div class="yn y3" data-q="nivel"><button data-v="2" aria-pressed="false">Buena</button><button data-v="1" aria-pressed="false">Va y viene</button><button data-v="0" aria-pressed="false">Sin señal</button></div>
+    <div class="q" data-report-question="agua"><span>¿Tenés agua?</span><div class="yn" data-q="agua"><button data-v="1" aria-pressed="false">Sí, tengo</button><button data-v="0" aria-pressed="false">No tengo</button></div></div>
+    <div class="q" data-report-question="senal"><span>¿Cómo está tu señal de celular?</span><div class="yn y3" data-q="nivel"><button data-v="2" aria-pressed="false">Buena</button><button data-v="1" aria-pressed="false">Va y viene</button><button data-v="0" aria-pressed="false">Sin señal</button></div>
       <div style="font-size:14px;color:var(--mut);margin:10px 0 0">Tu operadora:</div><div class="opsel" id="opsel" role="group" aria-label="Operadora" style="margin-top:6px"></div></div>
-    <div class="q" id="qArbol"><span>¿Hay un árbol caído en tu cuadra?</span><div class="yn arb5" data-q="arbol"><button data-v="0" aria-pressed="false" class="neu full">No hay</button><button data-v="1" aria-pressed="false" class="neu">En la vereda<small>no corta el paso</small></button><button data-v="2" aria-pressed="false" class="neu">Ocupa un carril</button><button data-v="3" aria-pressed="false" class="neu">Corta todo el paso</button><button data-v="4" aria-pressed="false" class="neu">Sobre cables</button></div>
+    <div class="q" data-report-question="general" id="qArbol"><span>¿Hay un árbol caído en tu cuadra?</span><div class="yn arb5" data-q="arbol"><button data-v="0" aria-pressed="false" class="neu full">No hay</button><button data-v="1" aria-pressed="false" class="neu">En la vereda<small>no corta el paso</small></button><button data-v="2" aria-pressed="false" class="neu">Ocupa un carril</button><button data-v="3" aria-pressed="false" class="neu">Corta todo el paso</button><button data-v="4" aria-pressed="false" class="neu">Sobre cables</button></div>
       <div id="arbUbic" hidden><div class="dl2" style="margin-top:12px">¿Dónde está el árbol?</div><div class="opsel ub2"><button type="button" data-u="mia" aria-pressed="true">En mi cuadra</button><button type="button" data-u="otro" aria-pressed="false">En otro lugar</button></div><small class="fotoh" id="arbUbicTxt">Se ubica en tu cuadra.</small></div>
       <div id="fotoBox" hidden><label class="btn ghost fotob"><input type="file" id="fotoIn" accept="image/*" hidden><span id="fotoLbl">Agregar foto del árbol (opcional)</span></label>
         <div id="fotoPrev" hidden><img id="fotoImg" alt="Vista previa de la foto"><button type="button" class="lk" id="fotoDel">Quitar foto</button></div>

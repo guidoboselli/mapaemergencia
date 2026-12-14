@@ -1,6 +1,8 @@
 (() => {
 "use strict";
 const C = window.CONFIG || {};
+const SERVICE_REPORT_KEY = "sb_demo_service_reports_v2";
+let reportTopic = "general", reportTabsLocked = false;
 const MIN = C.MIN_REPORTES || 3;
 const OPS = C.OPERADORAS || ["Tigo", "Personal", "Claro"];
 const OPC = C.OPERADORA_COLOR || {};
@@ -395,9 +397,11 @@ function aggregate(all = current()) {
     a.sen = a.n ? (a.sen0 + 0.5 * a.sen1) / a.n : 0; // problemas de señal: sin señal cuenta 1, intermitente 0,5
     a.crit = a.n ? (0.5 * a.luz0 + 0.35 * a.agua0) / a.n + 0.15 * a.sen : 0;
   }
+  if (DEMO) applyFocusedReports(A, all, view.mode);
   return A;
 }
 function value(a) {
+  const f = currentFocus(a); if (f) return f.n >= MIN ? f.affected / f.n : null;
   if (view.mode === "luz") return a.n >= MIN ? a.luz0 / a.n : null;
   if (view.mode === "agua") return a.n >= MIN ? a.agua0 / a.n : null;
   if (view.mode === "senal") {
@@ -508,6 +512,11 @@ function renderPuntos(all) {
 // cartel del barrio (v2.4.5): estado + tres cifras grandes en positivo; el detalle queda plegado
 function popupHtml(f) {
   const a = AGG[f.properties.id];
+  const focus = currentFocus(a);
+  if (focus) {
+    const label = REPORT_NAMES[view.mode].replace("Reportar ", "") + (view.mode === "senal" && view.op ? " · " + view.op : "");
+    return '<div class="pp"><h3>'+esc(nomB(f))+'</h3><div class="m">'+esc(label)+': '+(focus.n ? focus.n+" reporte(s) · último "+ago(focus.last) : "Sin reportes en "+perTxt())+'</div>'+(focus.n >= MIN ? "<p>"+pct(focus.affected/focus.n)+" con problemas</p>" : focus.n ? "<p>Pocos datos todavía.</p>" : "")+'</div>';
+  }
   const op = view.mode === "senal" && view.op;            // filtro por operadora (@mkipp77-lab, #19)
   const detalle = op ? a.ops[op] : a;
   const n = detalle?.n ?? 0;
@@ -557,7 +566,8 @@ map.on("popupclose", (e) => { if (e.popup === popupB) { popupFeat = null; popupB
 // No cambia ningún porcentaje: solo la intensidad. Fuerte: última hora · medio: 1 a 3 h · tenue: más de 3 h.
 const FRESCO = [1, 0.62, 0.36];
 function frescura(a) {
-  const last = view.mode === "senal" && view.op ? a?.ops[view.op]?.last : a?.last;
+  const focus = currentFocus(a);
+  const last = focus ? focus.last : view.mode === "senal" && view.op ? a?.ops[view.op]?.last : a?.last;
   if (!last) return 0;
   const h = (Date.now() - Date.parse(last)) / 3600e3;
   return h < 1 ? 0 : h < 3 ? 1 : 2;
@@ -1327,6 +1337,7 @@ function aplicarVistaCompartida({ mode, op, hours }) {
 }
 $("#ops").innerHTML = ['<button class="chip sm" data-op="" aria-pressed="true">Todas</button>', ...OPS.map((o) => `<button class="chip sm" data-op="${esc(o)}" aria-pressed="false">${opDot(o)}${esc(o)}</button>`)].join("");
 $$("[data-mode]").forEach((b) => b.addEventListener("click", () => {
+  if (reportTabsLocked) return;
   view.mode = b.dataset.mode;
   if (view.mode !== "senal") view.op = "";
   reflejarFiltros();
@@ -1373,17 +1384,20 @@ layoutObs.observe($("#top")); layoutObs.observe($("#chrome"));
 function openSheet(id) {
   closeSheets(true);
   $(id).classList.add("show"); $("#scrim").classList.add("show");
+  if (id === "#sheetReport") setReportTabsLocked(!$("#formWrap").hidden);
+  else if (reportTabsLocked && !picking) setReportTabsLocked(false);
   setTimeout(() => $(id).querySelector(".x").focus({ preventScroll: true }), 260);
 }
 function closeSheets(keepScrim) {
   $$(".sheet").forEach((s) => s.classList.remove("show"));
-  if (!keepScrim) $("#scrim").classList.remove("show");
+  if (!keepScrim) { $("#scrim").classList.remove("show"); if (reportTabsLocked && !picking) setReportTabsLocked(false); }
 }
 $("#scrim").addEventListener("click", () => closeSheets());
 $$("[data-close]").forEach((b) => b.addEventListener("click", () => closeSheets()));
 addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
 $("#openList").addEventListener("click", () => { verTodos = false; renderList(true); openSheet("#sheetList"); loadCambios(); });
 $("#openReport").addEventListener("click", () => {
+  if (DEMO) { openContextReport(); return; }
   resetForm(); openSheet("#sheetReport");
   if (ARBOL_ON && arbOn) { resetArbForm(); setTab("arb"); aGps(); }
 });
@@ -1400,6 +1414,12 @@ $("#desdeSel").addEventListener("click", (e) => { const b = e.target.closest("bu
 $("#opsel").innerHTML = OPS.map((o) => `<button data-o="${esc(o)}" aria-pressed="false" style="--opc:${OPC[o] || "var(--acc)"}">${opDot(o)}${esc(o)}</button>`).join("");
 function resetForm() {
   setTab("casa");
+  if (DEMO) {
+    reportTopic = "general"; $("#hReport").textContent = REPORT_NAMES.general;
+    for (const field of $$("[data-report-question]")) field.hidden = false;
+    $("#rtabs").classList.remove("demo-context-hidden"); $("#sendBtn").textContent = "Enviar reporte";
+    Object.assign(form, { lat: null, lng: null, barrio: null, luz: null, agua: null, nivel: null, operadora: null, arbol: null });
+  }
   $("#formWrap").hidden = false; $("#doneWrap").hidden = true; $("#err").textContent = ""; $("#qmsg").textContent = "";
   const mine0 = ls.get("sb_mine", null), rej = ls.get("sb_rechazado", null);
   renderQuick(mine0);
@@ -1624,6 +1644,7 @@ function gpsPick(btn, target, okMsg) {
 $("#gpsBtn").addEventListener("click", () => gpsPick($("#gpsBtn"), PICK_REPORT, "Te encontramos"));
 
 $("#sendBtn").addEventListener("click", async () => {
+  if (DEMO && reportTopic !== "general") { saveContextReport(); return; }
   const err = $("#err");
   if (form.lat == null) return (err.textContent = "Falta tu ubicación: usá el GPS o marcala en el mapa.");
   if (form.luz == null || form.agua == null || form.nivel == null) return (err.textContent = "Respondé las tres preguntas: luz, agua y señal.");
@@ -1755,6 +1776,7 @@ function miReporteHtml() {
 // el texto se arma al tocar, así sale con el estado más reciente (también después de una actualización rápida)
 document.addEventListener("click", (e) => { const a = e.target.closest(".mine-wa"); if (a) a.href = "https://wa.me/?text=" + encodeURIComponent(textoMiReporte()); });
 function showDone(st) {
+  if (DEMO) { setReportTabsLocked(false); $("#waBtn").hidden = false; }
   $("#formWrap").hidden = true; $("#quick").hidden = true; $("#doneWrap").hidden = false;
   $("#doneWrap h3").textContent = st === "offline" ? "Guardado en tu teléfono" : st === "wait" ? "Reporte pendiente" : "¡Gracias! Reporte enviado";
   $("#doneWrap p").textContent = st === "offline"
@@ -2368,6 +2390,7 @@ render();
 if (barrioInicial) openPopup(barrioInicial.feature);
 // Un enlace en una pestaña que ya tenía abierto el mapa también restaura la vista.
 addEventListener("hashchange", () => {
+  if (reportTabsLocked) return;
   const estado = leerVistaCompartida();
   if (!estado) return;
   aplicarVistaCompartida(estado);
@@ -2430,4 +2453,83 @@ document.addEventListener("visibilitychange", () => {
   setTimeout(() => enviar("inicio"), 3000 + Math.random() * 4000);
   setInterval(() => { if (document.visibilityState === "visible") enviar("ping"); }, 5 * 60000);
 })();
+
+/* Demo: el formulario conserva la pestaña y los reportes parciales son locales. */
+const REPORT_NAMES = { general: "Reportar", luz: "Reportar luz", agua: "Reportar agua", senal: "Reportar señal" };
+function partialRows() {
+  const rows = ls.get(SERVICE_REPORT_KEY, []);
+  return Array.isArray(rows) ? rows.filter(r => r && ["luz", "agua", "senal"].includes(r.topic) && typeof r.owner === "string" && Number.isFinite(r.at)) : [];
+}
+function setReportTabsLocked(on) {
+  if (!DEMO) return;
+  reportTabsLocked = on;
+  for (const b of $$("[data-mode]")) b.disabled = on;
+}
+function openContextReport(topic = view.mode) {
+  if (picking || reportTabsLocked) return;
+  resetForm();
+  reportTopic = Object.hasOwn(REPORT_NAMES, topic) ? topic : "general";
+  $("#hReport").textContent = REPORT_NAMES[reportTopic];
+  $("#rtabs").classList.toggle("demo-context-hidden", reportTopic !== "general");
+  for (const field of $$("[data-report-question]")) field.hidden = reportTopic !== "general" && field.dataset.reportQuestion !== reportTopic;
+  if (reportTopic !== "general") {
+    $("#quick").hidden = true; $("#orTxt").hidden = true; $("#prev").textContent = ""; $("#nota").value = "";
+    const prev = partialRows().find(r => r.topic === reportTopic && r.owner === deviceId);
+    if (prev && prev.at >= (Date.parse(ls.get("sb_mine", null)?.created_at) || 0)) {
+      form.lat = prev.lat; form.lng = prev.lng; form.barrio = barrioAt(prev.lat, prev.lng);
+      if (reportTopic === "senal") { form.nivel = prev.value; form.operadora = prev.op; }
+      else form[reportTopic] = prev.value;
+    }
+  }
+  $("#sendBtn").textContent = reportTopic === "general" ? "Enviar reporte" : "Guardar reporte local";
+  paintForm();
+  openSheet("#sheetReport");
+  if (reportTopic === "general" && ARBOL_ON && arbOn) { resetArbForm(); setTab("arb"); aGps(); }
+}
+function showScopedDone(topic) {
+  setReportTabsLocked(false);
+  $("#formWrap").hidden = true; $("#quick").hidden = true; $("#doneWrap").hidden = false;
+  $("#doneWrap h3").textContent = "Reporte guardado en este navegador";
+  $("#doneWrap p").textContent = "Solo se actualizó el servicio de esta pestaña. No se publicó.";
+  $("#doneMine").replaceChildren(); $("#waBtn").hidden = true;
+}
+function saveContextReport() {
+  const err = $("#err"), topic = reportTopic, value = topic === "senal" ? form.nivel : form[topic];
+  err.textContent = "";
+  if (!["luz", "agua", "senal"].includes(topic)) return;
+  if (form.lat == null || form.lng == null) { err.textContent = "Marcá tu ubicación antes de guardar."; return; }
+  if (value == null) { err.textContent = "Elegí el estado del servicio."; return; }
+  if (topic === "senal" && !form.operadora) { err.textContent = "Elegí tu operadora."; return; }
+  const row = {
+    topic, value, owner: deviceId, at: Date.now(), lat: Math.round(form.lat * 1000) / 1000, lng: Math.round(form.lng * 1000) / 1000,
+    barrio: form.barrio?.properties.id || null, op: topic === "senal" ? form.operadora : null, nota: $("#nota").value.trim().slice(0, 140) || null
+  };
+  if (!ls.set(SERVICE_REPORT_KEY, [row, ...partialRows().filter(r => r.topic !== topic || r.owner !== deviceId)].slice(0, 240))) {
+    err.textContent = "El navegador no pudo guardar el reporte."; return;
+  }
+  render(); showScopedDone(topic);
+}
+function applyFocusedReports(A, all, topic) {
+  if (!["luz", "agua", "senal"].includes(topic)) return;
+  const now = Date.now(), cut = now - view.hours * 3600000;
+  const overrides = partialRows().filter(r => r.topic === topic && r.at >= cut && r.at <= now);
+  if (!overrides.length) return;
+  const rows = new Map(all.map(r => [r.device_id, { at: r._ts, iso: r.created_at, barrio: r.barrio_id, op: r.operadora, value: topic === "senal" ? lvl(r) : r[topic] }]));
+  for (const r of overrides) {
+    if (!rows.has(r.owner) || r.at >= rows.get(r.owner).at) rows.set(r.owner, { ...r, iso: new Date(r.at).toISOString() });
+  }
+  for (const id in A) A[id].focused = { n: 0, affected: 0, last: null, ops: {} };
+  for (const r of rows.values()) {
+    const f = A[r.barrio]?.focused;
+    if (!f || r.value == null) continue;
+    const affected = topic === "senal" ? (r.value === 0 ? 1 : r.value === 1 ? .5 : 0) : r.value === false ? 1 : 0;
+    const add = x => { x.n++; x.affected += affected; if (!x.last || r.iso > x.last) x.last = r.iso; };
+    add(f);
+    if (topic === "senal" && OPS.includes(r.op)) add(f.ops[r.op] || (f.ops[r.op] = { n: 0, affected: 0, last: null }));
+  }
+}
+function currentFocus(a) {
+  return a?.focused ? (view.mode === "senal" && view.op ? a.focused.ops[view.op] || { n: 0, affected: 0, last: null } : a.focused) : null;
+}
+
 })();

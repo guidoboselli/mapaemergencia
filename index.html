@@ -44,6 +44,38 @@ button{cursor:pointer}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 <style>#sheetReport [data-report-question][hidden],#rtabs.demo-context-hidden{display:none!important}.seg button:disabled:not([aria-pressed="true"]){opacity:.48}</style>
+<style id="floodPreviewCss">
+#floodDemo[aria-pressed=true]{background:#174a9b;color:#fff;font-weight:700}
+#floodDemo{flex:1.6;padding:0 .15rem;font-size:clamp(.63rem,2.6vw,.88rem);white-space:nowrap}
+#floodDemoKey{background:#122740;color:#e6f1ff;padding:7px 10px;font-size:12px;line-height:1.35;border-top:1px solid #3b71a4}
+#floodDemoKey[hidden],.flood-preview-on #legend{display:none!important}
+#floodDemoKey b{color:#ffe3a6}.flood-blue{color:#70ceff}.flood-orange{color:#ffc27c}
+.flood-preview-icon span{width:29px;height:29px;display:grid;place-items:center;font-weight:900;font-size:19px;border:2px solid #102235;box-shadow:0 0 0 2px #e6f1ff}
+.flood-blocked{background:#ffbc6b;color:#2a1806;border-radius:6px}
+.flood-water{background:#62c9ff;color:#082a44;border-radius:50%}
+.flood-preview-on .leaflet-tile-pane{filter:saturate(.45)}
+.flood-preview-on #ops{display:none}
+</style>
+<style>#floodDemoKey button,#floodFromReport{color:#eff8ff;background:#225391;border:1px solid #79a9d5;border-radius:6px;padding:5px 9px;margin:3px 0;font:inherit;min-height:30px}#floodPickRow{margin-top:4px;padding:5px;border:1px solid #94d4ff;background:#183652;border-radius:5px}#floodPickRow[hidden]{display:none!important}#floodPickRow strong{color:#fff}#floodForm fieldset{margin:.6em 0;padding:.35em .75em;border:1px solid var(--line);border-radius:8px}#floodForm label{display:block;padding:6px 0}#floodFromReport{margin:6px 0 12px;min-height:40px}#floodCount,#floodSaved,.flood-caution{color:#cfe1f2;font-size:11px}.flood-preview-on #win{display:none}</style>
+<style>
+#sheetReport [hidden],#floodLocation[hidden]{display:none!important}
+#qInundacion small{font-size:12px;color:var(--mut);font-weight:400}
+#qInundacion .flood-options{display:flex;gap:7px;flex-wrap:wrap;margin-top:6px}
+#qInundacion .flood-options label{flex:1 1 auto;min-height:40px;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px 10px;display:flex;gap:5px;align-items:center;font-size:13px}
+#qInundacion .flood-options label:has(input:checked){border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:700}
+#qInundacion .flood-options input{accent-color:var(--acc)}
+</style>
+<style>#floodConfirmGPS[hidden]{display:none!important}</style>
+<style>
+#floodRedo[hidden]{display:none!important}
+body.flood-drawing #floodPickRow{position:fixed;z-index:1101;left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 24px));bottom:calc(14px + env(safe-area-inset-bottom,0px));margin:0;background:#102339;box-shadow:0 6px 24px #07101ac0;padding:10px 12px;line-height:1.4;font-size:13px}
+body.flood-drawing #floodMapStatus{display:block;margin-bottom:5px;min-height:2.8em}
+body.flood-drawing .dock{display:none!important}
+body.flood-drawing #map{cursor:crosshair}
+.flood-draft-point{display:grid;place-items:center;background:#fff;border:2px solid #132b42;color:#122a44;border-radius:50%;font-size:15px;font-weight:800;box-shadow:0 0 0 2px #f4fbff;pointer-events:none}
+</style>
+<style>#floodDemoKey .flood-warning b{color:#ff6b7b}.flood-danger-icon svg{display:block;filter:drop-shadow(0 1px 2px #000b)}</style>
+<style>#floodDemo[hidden],#qInundacion[hidden]{display:none!important}</style>
 </head>
 <body>
 
@@ -102,6 +134,7 @@ button{cursor:pointer}
         <button data-mode="luz" aria-pressed="false">Luz</button>
         <button data-mode="agua" aria-pressed="false">Agua</button>
         <button data-mode="senal" aria-pressed="false">Señal</button>
+        <button type="button" id="floodDemo" aria-pressed="false" hidden>Inundación</button>
       </div>
       <select id="win" aria-label="Período">
         <option value="0.5">30 min</option><option value="1">1 h</option><option value="2" selected>2 h</option><option value="3">3 h</option><option value="6">6 h</option>
@@ -109,6 +142,14 @@ button{cursor:pointer}
       </select>
     </div>
     <div class="frow" id="ops"></div>
+    <div id="floodDemoKey" hidden>
+  <b>PRUEBA LOCAL</b> · <span class="flood-blue">▰ Barrio o calle reportados</span> · <span class="flood-orange">■ Paso bloqueado por inundación</span>
+  <div id="floodCount"></div><div id="floodSaved" role="status"></div>
+  <button type="button" id="floodAction">Reportar inundación</button> <button type="button" id="floodExamplesBtn">Ocultar ejemplos</button>
+  <span class="flood-caution">Sin reportes no significa paso libre.</span>
+  <div id="floodPickRow" hidden><strong id="floodMapStatus" role="status"></strong> <button type="button" id="floodConfirmGPS" hidden>Confirmar barrio</button> <button type="button" id="floodStepConfirm" hidden>Marcar inicio aquí</button> <button type="button" id="floodRedo" hidden>Rehacer tramo</button> <button type="button" id="floodCancelPick">Cancelar selección</button></div>
+</div>
+
   </nav>
 </div>
 
@@ -276,7 +317,21 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
       <div id="fotoBox" hidden><label class="btn ghost fotob"><input type="file" id="fotoIn" accept="image/*" hidden><span id="fotoLbl">Agregar foto del árbol (opcional)</span></label>
         <div id="fotoPrev" hidden><img id="fotoImg" alt="Vista previa de la foto"><button type="button" class="lk" id="fotoDel">Quitar foto</button></div>
         <small class="fotoh">Que no se vean personas ni patentes. La foto se publica junto al árbol en el mapa.</small></div></div>
-    <div class="q"><span>Comentario <small style="font-weight:400;color:var(--mut)">(opcional · no se publica, lo leen solo los organizadores)</small></span>
+    <div class="q" id="qInundacion" hidden data-report-question="inundacion">
+  <span>¿Qué pasó con la inundación? <small id="floodOptional">(opcional)</small></span>
+  <div class="yn flood-options" role="group" aria-label="Tipo de inundación">
+    <label><input type="radio" name="floodState" value="neighborhood"> Barrio inundado</label>
+    <label><input type="radio" name="floodState" value="water"> Calle inundada</label>
+    <label><input type="radio" name="floodState" value="blocked"> Paso bloqueado por inundación</label>
+  </div>
+  <div id="floodLocation" hidden>
+    <div class="loc" id="floodLocBox"><svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s-6-6.2-6-10.2a6 6 0 0 1 12 0C16 11.8 10 18 10 18z" fill="none" stroke="currentColor" stroke-width="2"/></svg><div class="t"><span id="floodPlaceTitle">Ubicación</span><small id="floodReportStatus" role="status" aria-live="polite"></small></div></div>
+    <div class="locbtns"><button type="button" class="btn ghost" id="floodGpsBtn">Usar mi GPS</button><button type="button" class="btn ghost" id="floodPickBtn">Marcar en el mapa</button></div>
+    <button type="button" class="lk" id="floodClearChoice" hidden>Quitar de este reporte</button>
+    <small class="fotoh">Marcá la zona afectada, no tu casa.</small>
+  </div>
+</div>
+<div class="q"><span>Comentario <small style="font-weight:400;color:var(--mut)">(opcional · no se publica, lo leen solo los organizadores)</small></span>
       <textarea id="nota" maxlength="140" placeholder="Ej: cable caído en la esquina, cortaron el agua a las 8…"></textarea><div class="cnt"><span id="cnt">0</span>/140</div></div>
     <div class="err" id="err" role="alert"></div>
     <button class="btn primary send" id="sendBtn">Enviar reporte</button>

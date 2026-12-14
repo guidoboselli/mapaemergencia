@@ -3,6 +3,7 @@
 const C = window.CONFIG || {};
 const SERVICE_REPORT_KEY = "sb_demo_service_reports_v2";
 let reportTopic = "general", reportTabsLocked = false;
+let floodPreviewOn = false, floodPicking = false, floodPickFromGeneral = false;
 const MIN = C.MIN_REPORTES || 3;
 const OPS = C.OPERADORAS || ["Tigo", "Personal", "Claro"];
 const OPC = C.OPERADORA_COLOR || {};
@@ -439,7 +440,7 @@ L.control.zoom({ position: "topright" }).addTo(map);
 let AGG = aggregate();
 const layer = L.geoJSON(window.BARRIOS, {
   style: () => ({ color: dark ? "#0d1014" : "#ffffff", weight: 1.2, fillColor: COL.nd, fillOpacity: 0.55 }),
-  onEachFeature: (f, l) => l.on("click", (e) => openPopup(f, e.latlng))
+  onEachFeature: (f, l) => l.on("click", (e) => { if(!floodPicking&&!floodPreviewOn)openPopup(f,e.latlng); })
 }).addTo(map);
 
 // Los puntos no son interactivos. Dibujarlos en teselas evita crear, mover y
@@ -573,6 +574,7 @@ function frescura(a) {
   return h < 1 ? 0 : h < 3 ? 1 : 2;
 }
 function renderMap(actualizarPuntos = true) {
+  if(floodPreviewOn){layer.setStyle({fillColor:"#526e83",fillOpacity:.07,opacity:.6}); return;}
   const fade = typeof arbOn !== "undefined" && arbOn ? 0.35 : 1;
   layer.setStyle((f) => view.bar
     ? { fillColor: colorFor(value(AGG[f.properties.id])), fillOpacity: (value(AGG[f.properties.id]) == null ? 0.25 : 0.68 * FRESCO[frescura(AGG[f.properties.id])]) * fade, opacity: 1 }
@@ -1385,12 +1387,12 @@ function openSheet(id) {
   closeSheets(true);
   $(id).classList.add("show"); $("#scrim").classList.add("show");
   if (id === "#sheetReport") setReportTabsLocked(!$("#formWrap").hidden);
-  else if (reportTabsLocked && !picking) setReportTabsLocked(false);
+  else if (reportTabsLocked && !picking && !floodPicking) setReportTabsLocked(false);
   setTimeout(() => $(id).querySelector(".x").focus({ preventScroll: true }), 260);
 }
 function closeSheets(keepScrim) {
   $$(".sheet").forEach((s) => s.classList.remove("show"));
-  if (!keepScrim) { $("#scrim").classList.remove("show"); if (reportTabsLocked && !picking) setReportTabsLocked(false); }
+  if (!keepScrim) { $("#scrim").classList.remove("show"); if (reportTabsLocked && !picking && !floodPicking) setReportTabsLocked(false); }
 }
 $("#scrim").addEventListener("click", () => closeSheets());
 $$("[data-close]").forEach((b) => b.addEventListener("click", () => closeSheets()));
@@ -1417,6 +1419,7 @@ function resetForm() {
   if (DEMO) {
     reportTopic = "general"; $("#hReport").textContent = REPORT_NAMES.general;
     for (const field of $$("[data-report-question]")) field.hidden = false;
+    $("#locBox").hidden=false; $("#gpsBtn").parentElement.hidden=false;
     $("#rtabs").classList.remove("demo-context-hidden"); $("#sendBtn").textContent = "Enviar reporte";
     Object.assign(form, { lat: null, lng: null, barrio: null, luz: null, agua: null, nivel: null, operadora: null, arbol: null });
   }
@@ -1646,6 +1649,8 @@ $("#gpsBtn").addEventListener("click", () => gpsPick($("#gpsBtn"), PICK_REPORT, 
 $("#sendBtn").addEventListener("click", async () => {
   if (DEMO && reportTopic !== "general") { saveContextReport(); return; }
   const err = $("#err");
+  const attachFlood=DEMO&&!!floodField("floodState");
+  if(attachFlood){const issue=floodValidate();if(issue){err.textContent=issue;return;}}
   if (form.lat == null) return (err.textContent = "Falta tu ubicación: usá el GPS o marcala en el mapa.");
   if (form.luz == null || form.agua == null || form.nivel == null) return (err.textContent = "Respondé las tres preguntas: luz, agua y señal.");
   if (!form.operadora) return (err.textContent = "Elegí tu operadora de celular.");
@@ -1672,6 +1677,7 @@ $("#sendBtn").addEventListener("click", async () => {
     let fotoGuardada = false;
     if (fotoFail && st !== "sent") { fotoGuardada = await fotoDB.set(form.foto); if (fotoGuardada) ls.set("sb_foto_pend", 0); }
     $("#nota").value = ""; clearFoto(); showDone(st); renderEnvio();
+    if(attachFlood&&!saveFloodRecord())$("#doneWrap p").textContent+=" Los servicios se guardaron, pero no se pudo guardar la inundación.";
     if (fotoFail) $("#doneWrap p").textContent += st === "sent" ? " (La foto no se pudo subir, pero el reporte sí.)"
       : fotoGuardada ? " La foto también quedó guardada y se sube junto con el reporte." : " La foto no se pudo guardar en el teléfono; el reporte sí.";
   } catch (e) {
@@ -2455,7 +2461,7 @@ document.addEventListener("visibilitychange", () => {
 })();
 
 /* Demo: el formulario conserva la pestaña y los reportes parciales son locales. */
-const REPORT_NAMES = { general: "Reportar", luz: "Reportar luz", agua: "Reportar agua", senal: "Reportar señal" };
+const REPORT_NAMES = { general: "Reportar", luz: "Reportar luz", agua: "Reportar agua", senal: "Reportar señal", inundacion: "Reportar inundación" };
 function partialRows() {
   const rows = ls.get(SERVICE_REPORT_KEY, []);
   return Array.isArray(rows) ? rows.filter(r => r && ["luz", "agua", "senal"].includes(r.topic) && typeof r.owner === "string" && Number.isFinite(r.at)) : [];
@@ -2463,15 +2469,18 @@ function partialRows() {
 function setReportTabsLocked(on) {
   if (!DEMO) return;
   reportTabsLocked = on;
-  for (const b of $$("[data-mode]")) b.disabled = on;
+  for (const b of $$("[data-mode],#floodDemo")) b.disabled = on;
 }
-function openContextReport(topic = view.mode) {
-  if (picking || reportTabsLocked) return;
-  resetForm();
+function openContextReport(topic = floodPreviewOn ? "inundacion" : view.mode) {
+  if (picking || floodPicking || reportTabsLocked) return;
+  cancelFloodGps(); resetForm();
   reportTopic = Object.hasOwn(REPORT_NAMES, topic) ? topic : "general";
   $("#hReport").textContent = REPORT_NAMES[reportTopic];
   $("#rtabs").classList.toggle("demo-context-hidden", reportTopic !== "general");
   for (const field of $$("[data-report-question]")) field.hidden = reportTopic !== "general" && field.dataset.reportQuestion !== reportTopic;
+  const floodOnly=reportTopic==="inundacion", locationPanel=$("#floodLocation");
+  if(floodOnly) $("#formWrap").insertBefore(locationPanel,$("#locBox")); else $("#qInundacion").append(locationPanel);
+  $("#locBox").hidden=floodOnly; $("#gpsBtn").parentElement.hidden=floodOnly; $("#floodOptional").hidden=floodOnly;
   if (reportTopic !== "general") {
     $("#quick").hidden = true; $("#orTxt").hidden = true; $("#prev").textContent = ""; $("#nota").value = "";
     const prev = partialRows().find(r => r.topic === reportTopic && r.owner === deviceId);
@@ -2482,20 +2491,40 @@ function openContextReport(topic = view.mode) {
     }
   }
   $("#sendBtn").textContent = reportTopic === "general" ? "Enviar reporte" : "Guardar reporte local";
-  paintForm();
+  for(const radio of floodReportForm.querySelectorAll("[name=floodState]"))radio.checked=false;
+  floodBarrio=null; floodInput=[]; floodSync(); paintForm();
   openSheet("#sheetReport");
   if (reportTopic === "general" && ARBOL_ON && arbOn) { resetArbForm(); setTab("arb"); aGps(); }
 }
+function saveFloodRecord(){
+  const kept=floodReports().filter(r=>!r.owner.startsWith("ejemplo-"));
+  const record={owner:deviceId,at:Date.now(),kind:floodField("floodState"),barrio:floodBarrio,coords:floodInput.slice()};
+  if(!ls.set(floodReportKey,[record,...kept].slice(0,120)))return false;
+  floodDraw();return true;
+}
+function floodValidate(){
+  const type=floodField("floodState");
+  if(reportTopic==="inundacion"&&!type)return "Elegí un tipo de inundación.";
+  if(type==="neighborhood"&&!floodBarrio)return "Seleccioná el barrio en el mapa.";
+  if(type&&type!=="neighborhood"&&(floodInput.length!==2||!floodInput.every(floodPointOK)))return "Marcá en el mapa el inicio y el final del tramo.";
+  return "";
+}
+
 function showScopedDone(topic) {
   setReportTabsLocked(false);
   $("#formWrap").hidden = true; $("#quick").hidden = true; $("#doneWrap").hidden = false;
   $("#doneWrap h3").textContent = "Reporte guardado en este navegador";
-  $("#doneWrap p").textContent = "Solo se actualizó el servicio de esta pestaña. No se publicó.";
+  $("#doneWrap p").textContent = topic==="inundacion"?"Ya aparece en la pestaña Inundación. No se publicó.":"Solo se actualizó el servicio de esta pestaña. No se publicó.";
   $("#doneMine").replaceChildren(); $("#waBtn").hidden = true;
 }
 function saveContextReport() {
   const err = $("#err"), topic = reportTopic, value = topic === "senal" ? form.nivel : form[topic];
   err.textContent = "";
+  if(topic==="inundacion"){
+    const problem=floodValidate(); if(problem){err.textContent=problem;return;}
+    if(!saveFloodRecord()){err.textContent="El navegador no pudo guardar el reporte.";return;}
+    $("#floodSaved").textContent="Reporte de prueba guardado. No se publicó."; showScopedDone(topic); return;
+  }
   if (!["luz", "agua", "senal"].includes(topic)) return;
   if (form.lat == null || form.lng == null) { err.textContent = "Marcá tu ubicación antes de guardar."; return; }
   if (value == null) { err.textContent = "Elegí el estado del servicio."; return; }
@@ -2531,5 +2560,288 @@ function applyFocusedReports(A, all, topic) {
 function currentFocus(a) {
   return a?.focused ? (view.mode === "senal" && view.op ? a.focused.ops[view.op] || { n: 0, affected: 0, last: null } : a.focused) : null;
 }
+
+
+if (!DEMO) return;
+$("#floodDemo").hidden=false;
+/* Reportes de inundación · sólo el prototipo local. */
+const floodBtn = $("#floodDemo"), floodKey = $("#floodDemoKey");
+const floodReportForm=$("#formWrap"), floodReportStatus=$("#floodReportStatus");
+const floodMapStatus=$("#floodMapStatus"), floodPickRow=$("#floodPickRow");
+const floodReportKey="sb_flood_reports_demo_v1", FLOOD_TTL=6*3600000, FLOOD_CELL=65;
+const floodGeo=L.layerGroup(), floodDraftLayer=L.layerGroup();
+const floodRenderer=L.svg();
+let floodPrevious=null, floodInput=[], floodDraft=[], floodUseExamples=true;
+
+const floodNow=Date.now();
+const floodName={neighborhood:"Barrio inundado",water:"Calle inundada",blocked:"Paso bloqueado por inundación"};
+const demoBarrio=barrioAt(-25.2982,-57.6270)||FEATS.find(x=>x.properties.nombre==="Sajonia"&&x.properties.ciudad==="Asunción");
+const floodExamples=[
+  ...(demoBarrio ? [{owner:"ejemplo-barrio",kind:"neighborhood",at:floodNow-13*60000,barrio:demoBarrio.properties.id,coords:[]}]:[]),
+  {owner:"ejemplo-calle",kind:"water",at:floodNow-14*60000,coords:[[-25.2981,-57.6280],[-25.2966,-57.6242]]},
+  {owner:"ejemplo-paso",kind:"blocked",at:floodNow-6*60000,coords:[[-25.3005,-57.6262],[-25.2986,-57.6230]]}
+];
+let floodBarrio=null;
+const barrierSVG='<svg viewBox="0 0 30 30" width="30" height="30" aria-hidden="true"><path d="M13 4a2.25 2.25 0 0 1 4 0l11 20a2 2 0 0 1-1.8 3H3.8A2 2 0 0 1 2 24z" fill="#c52237" stroke="#fff4f5" stroke-width="2"/><path d="M15 10v7m0 4v1" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/></svg>';
+function floodPointOK(p){
+  return Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&p[0]>=BBOX.s&&p[0]<=BBOX.n&&p[1]>=BBOX.w&&p[1]<=BBOX.e;
+}
+function floodReports(){
+  const saved=ls.get(floodReportKey,[]), now=Date.now();
+  return [...(Array.isArray(saved)?saved:[]),...(floodUseExamples?floodExamples:[])].filter(r=>{
+    if(!r||typeof r.owner!=="string"||!Object.hasOwn(floodName,r.kind)||!Number.isFinite(r.at)||r.at>now||r.at<=now-FLOOD_TTL)return false;
+    if(r.kind==="neighborhood")return Object.hasOwn(BY_ID,r.barrio);
+    return Array.isArray(r.coords)&&r.coords.length>=1&&r.coords.length<=2&&r.coords.every(floodPointOK)&&
+      (r.coords.length===1||L.latLng(r.coords[0]).distanceTo(L.latLng(r.coords[1]))<=1500);
+  }).sort((a,b)=>b.at-a.at).slice(0,160);
+}
+function floodPopup(r){
+  const place=r.kind==="neighborhood"?esc(nomB(BY_ID[r.barrio]))+" · referencia barrial":r.coords.length===1?"Punto de un reporte anterior":"Tramo señalado";
+  const src=r.owner.startsWith("ejemplo-")?"Ejemplo ficticio":"Reporte de prueba guardado en este navegador";
+  return "<strong>"+floodName[r.kind]+"</strong><br>"+place+" · "+ago(new Date(r.at).toISOString())+"<br>"+src+
+   (r.kind==="neighborhood"?"<br>El color indica un aviso en el barrio, no un límite real del agua.":"");
+}
+function floodDraw(){
+  floodGeo.clearLayers();
+  const reports=floodReports(), barrios=new Set();
+  for(const r of reports){
+    if(r.kind!=="neighborhood"||barrios.has(r.barrio))continue;
+    barrios.add(r.barrio);
+    L.geoJSON(BY_ID[r.barrio],{renderer:floodRenderer,style:{className:"flood-report-area",color:"#42b7ff",weight:2,fillColor:"#258cdd",fillOpacity:.30,bubblingMouseEvents:false}})
+      .bindPopup(floodPopup(r)).addTo(floodGeo);
+  }
+  for(const r of reports){
+    if(r.kind==="neighborhood")continue;
+    const blocked=r.kind==="blocked";
+    if(r.coords.length===2){
+      L.polyline(r.coords,{renderer:floodRenderer,className:"flood-report-line "+(blocked?"flood-blocked-line":"flood-water-line"),color:"#56c6ff",weight:6,opacity:.96,bubblingMouseEvents:false})
+        .bindPopup(floodPopup(r)).addTo(floodGeo);
+    }
+    {
+      const p=r.coords.length===1?r.coords[0]:r.coords[0].map((v,i)=>(v+r.coords[1][i])/2);
+      L.marker(p,{title:floodName[r.kind]+" · demostración",icon:L.divIcon({
+        className:"flood-preview-icon flood-report-marker"+(blocked?" flood-danger-icon":" flood-water-icon"),iconSize:[29,29],iconAnchor:[14,14],
+        html:blocked?barrierSVG:'<span class="flood-water" aria-hidden="true">≈</span>'
+      })}).bindPopup(floodPopup(r)).addTo(floodGeo);
+    }
+  }
+  $("#floodCount").textContent=reports.length+" reportes de prueba · "+barrios.size+" barrio(s) señalado(s)";
+}
+
+function floodDemoToggle(on){
+  if(on===floodPreviewOn)return;
+  floodPreviewOn=on;floodBtn.setAttribute("aria-pressed",String(on));floodKey.hidden=!on;
+  document.body.classList.toggle("flood-preview-on",on);map.closePopup();
+  if(on){
+    floodPrevious=[map.getCenter(),map.getZoom()];
+    document.querySelectorAll("[data-mode]").forEach(x=>x.setAttribute("aria-pressed","false"));
+    $("#ops").classList.remove("show");floodDraw();floodGeo.addTo(map);layout();
+    map.fitBounds([[-25.3011,-57.6295],[-25.2951,-57.6220]],{paddingTopLeft:[32,TOPPAD+10],paddingBottomRight:[32,90],maxZoom:16,animate:false});
+    if(map.getZoom()<15)map.setView([-25.2982,-57.6257],15,{animate:false});
+  }else{
+    floodPicking=false;floodPickRow.hidden=true;floodDraftLayer.remove();floodGeo.remove();
+    document.querySelectorAll("[data-mode]").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.mode===view.mode)));
+    $("#ops").classList.toggle("show",view.mode==="senal");
+    if(floodPrevious)map.setView(floodPrevious[0],floodPrevious[1],{animate:false});
+    floodPrevious=null;layout();
+  }
+  renderMap();
+}
+function floodField(name){return floodReportForm.querySelector("[name="+name+"]:checked")?.value||"";}
+function floodSync(){
+  const kind=floodField("floodState"), area=kind==="neighborhood";
+  $("#floodLocation").hidden=!kind&&reportTopic!=="inundacion";
+  $("#floodClearChoice").hidden=reportTopic!=="general";
+  $("#floodPlaceTitle").textContent=!kind?"¿Dónde está la inundación?":area?"¿Qué barrio está afectado?":"¿Qué tramo está afectado?";
+  $("#floodPickBtn").textContent=!area&&floodInput.length===2?"Ver o editar tramo":"Marcar en el mapa";
+  $("#floodLocBox").style.outline=(area?!!floodBarrio:floodInput.length===2)?"2px solid "+COL.ok:"none";
+  floodReportStatus.textContent=!kind?"Elegí el tipo de inundación para marcarla.":area?(floodBarrio?"Barrio seleccionado: "+nomB(BY_ID[floodBarrio]):"Todavía no elegiste el barrio."):
+    (floodInput.length===2?"Tramo marcado: "+Math.round(L.latLng(floodInput[0]).distanceTo(L.latLng(floodInput[1])))+" m.":"Todavía no marcaste el tramo.");
+}
+function floodOpenReport(){openContextReport("inundacion");}
+function floodEndPick(save){
+  if(!floodPicking)return;
+  floodPicking=false;document.body.classList.remove("flood-drawing");floodPickRow.hidden=true;floodConfirmGPS.hidden=true;floodGpsCandidate=null;floodStepConfirm.hidden=true;floodRedo.hidden=true;floodCenterMarker=floodDraftOutline=floodDraftLine=null;
+  if(save)floodInput=floodDraft.slice();
+  floodDraft=[];floodDraftLayer.clearLayers();floodDraftLayer.remove();
+  floodGeo.addTo(map);layout();floodSync();
+  if(floodPickFromGeneral)floodDemoToggle(false); floodPickFromGeneral=false; openSheet("#sheetReport");
+}
+
+let floodGpsEpoch=0, floodGpsCandidate=null;
+const floodGpsBtn=$("#floodGpsBtn"), floodConfirmGPS=$("#floodConfirmGPS"), floodStepConfirm=$("#floodStepConfirm"), floodRedo=$("#floodRedo");
+function cancelFloodGps(){
+  floodGpsEpoch++;floodGpsBtn.disabled=false;
+}
+function floodPickCopy(isGPS=false){
+  const kind=floodField("floodState");
+  if(kind==="neighborhood")return "Tocá dentro del barrio afectado.";
+  const suffix=kind==="blocked"?" bloqueado":" inundado";
+  return (isGPS?"Usamos el GPS para acercar el mapa. ":"")+"Tocá el inicio del tramo"+suffix+" o mové el mapa y usá el botón.";
+}
+function floodNeedType(){floodReportStatus.textContent="Primero elegí el tipo de inundación.";floodReportForm.querySelector("[name=floodState]")?.focus();}
+function floodStartPick(point=null,message=""){
+  const kind=floodField("floodState");
+  if(!kind){floodNeedType();return;} if(floodPicking)return;
+  cancelFloodGps();
+  floodPickFromGeneral=!floodPreviewOn;
+  if(floodPickFromGeneral)floodDemoToggle(true);
+  map.stop();
+  if(point)map.setView(point,16,{animate:false});
+  else if(map.getZoom()<(kind==="neighborhood"?15:16))map.setView(map.getCenter(),kind==="neighborhood"?15:16,{animate:false});
+  floodDraft=kind!=="neighborhood"&&floodInput.length===2?floodInput.slice():[];floodPicking=true;floodGeo.remove();floodDraftLayer.clearLayers().addTo(map);document.body.classList.toggle("flood-drawing",kind!=="neighborhood");
+  closeSheets();floodPickRow.hidden=false;floodConfirmGPS.hidden=true;floodGpsCandidate=null;
+  floodMapStatus.textContent=(message?message+" ":"")+floodPickCopy(!!point);
+
+  floodStepConfirm.hidden=kind==="neighborhood";floodRedo.hidden=true;floodCenterMarker=null;
+  if(kind!=="neighborhood")floodDrawDraft();
+  if(point&&kind==="neighborhood"){
+    const f=barrioAt(point[0],point[1]);
+    if(f){
+      floodGpsCandidate=f;
+      L.geoJSON(f,{renderer:floodRenderer,interactive:false,style:{className:"flood-gps-candidate",color:"#59c6ff",weight:2.5,dashArray:"6 4",fillColor:"#258cdd",fillOpacity:.22}}).addTo(floodDraftLayer);
+      floodConfirmGPS.textContent="Confirmar: "+nomB(f);floodConfirmGPS.hidden=false;
+      floodMapStatus.textContent="¿Es este el barrio afectado? Confirmalo o tocá otro en el mapa.";
+    }else floodMapStatus.textContent="El GPS no identifica un barrio del mapa. Tocá dentro del barrio afectado.";
+  }
+  layout();
+}
+$("#floodPickBtn").addEventListener("click",()=>floodStartPick());
+floodConfirmGPS.addEventListener("click",()=>{
+  if(floodPicking&&floodGpsCandidate&&floodField("floodState")==="neighborhood"){
+    floodBarrio=floodGpsCandidate.properties.id;floodEndPick(true);
+  }
+});
+floodGpsBtn.addEventListener("click",()=>{
+  const kind=floodField("floodState"), epoch=++floodGpsEpoch;
+  if(!kind){floodNeedType();return;} if(floodPicking)return;
+  const scope=reportTopic;
+  floodGpsBtn.disabled=true;
+  floodReportStatus.textContent="Buscando tu ubicación…";
+  const still=()=>epoch===floodGpsEpoch&&reportTopic===scope&&floodField("floodState")===kind&&$("#sheetReport").classList.contains("show");
+  const fallback=message=>{if(still())floodStartPick(null,message);};
+  if(!window.isSecureContext||!navigator.geolocation){fallback("El GPS no está disponible.");return;}
+  try{
+    navigator.geolocation.getCurrentPosition(pos=>{
+      if(!still())return;
+      const at=[pos.coords.latitude,pos.coords.longitude];
+      if(!floodPointOK(at)){fallback("El GPS está fuera de la zona del mapa.");return;}
+      floodStartPick(at);
+    },e=>fallback(e.code===1?"No hay permiso de ubicación.":"No encontramos tu ubicación."),
+    {enableHighAccuracy:true,timeout:8000,maximumAge:0});
+  }catch{fallback("El GPS no está disponible.");}
+});
+
+$("#floodCancelPick").addEventListener("click",()=>floodEndPick(false));
+addEventListener("keydown",e=>{if(e.key==="Escape"&&floodPicking)floodEndPick(false);});
+
+
+function floodPinPoint(){
+  const box=map.getContainer().getBoundingClientRect();
+  const top=Math.max(0,$("#chrome").getBoundingClientRect().bottom-box.top);
+  const bottom=Math.min(box.height,$("#floodPickRow").getBoundingClientRect().top-box.top);
+  return map.containerPointToLatLng([box.width/2,Math.min(box.height-24,(top+Math.max(top+48,bottom))/2)]);
+}
+let floodCenterMarker=null, floodDraftOutline=null, floodDraftLine=null;
+function floodSetLine(target){
+  if(!floodDraft.length||!target||!floodDraftLine)return;
+  const vertices=[floodDraft[0],target];
+  floodDraftOutline.setLatLngs(vertices);floodDraftLine.setLatLngs(vertices);
+}
+function floodDrawDraft(){
+  floodDraftLayer.clearLayers();
+  const color="#56c6ff";
+  floodCenterMarker=floodDraft.length<2?L.marker(floodPinPoint(),{interactive:false,keyboard:false,zIndexOffset:2000,
+    icon:L.divIcon({className:"flood-aim",iconSize:[20,20],iconAnchor:[10,10]})}).addTo(floodDraftLayer):null;
+  floodDraftOutline=floodDraftLine=null;
+  if(floodDraft.length){
+    const end=floodDraft[1]||floodPinPoint(), vertices=[floodDraft[0],end];
+    floodDraftOutline=L.polyline(vertices,{renderer:floodRenderer,color:"#102235",weight:11,opacity:.92,interactive:false}).addTo(floodDraftLayer);
+    floodDraftLine=L.polyline(vertices,{renderer:floodRenderer,className:"flood-draft-line"+(floodDraft.length===2?" flood-draft-fixed":" flood-draft-moving"),
+      weight:6,color,opacity:1,dashArray:floodDraft.length===2?null:"10 7",interactive:false}).addTo(floodDraftLayer);
+    floodDraft.forEach((p,i)=>L.marker(p,{interactive:false,keyboard:false,zIndexOffset:2001,
+      icon:L.divIcon({className:"flood-draft-point",iconSize:[30,30],iconAnchor:[15,15],html:i===0?"A":"B"})}).addTo(floodDraftLayer));
+    if(floodDraft.length===2){
+      const center=floodDraft[0].map((v,i)=>(v+floodDraft[1][i])/2), blocked=floodField("floodState")==="blocked";
+      L.marker(center,{interactive:false,keyboard:false,zIndexOffset:1800,icon:L.divIcon({
+        className:"flood-preview-icon flood-draft-symbol "+(blocked?"flood-danger-icon":"flood-water-icon"),
+        iconSize:[30,30],iconAnchor:[15,15],html:blocked?barrierSVG:'<span class="flood-water" aria-hidden="true">≈</span>'
+      })}).addTo(floodDraftLayer);
+    }
+
+  }
+  floodRedo.hidden=!floodDraft.length;
+  floodStepConfirm.textContent=floodDraft.length===2?"Confirmar tramo":floodDraft.length===1?"Marcar fin aquí":"Marcar inicio aquí";
+  if(floodDraft.length===2){
+    const meters=Math.round(L.latLng(floodDraft[0]).distanceTo(L.latLng(floodDraft[1])));
+    floodMapStatus.textContent="Tramo de "+meters+" m. Revisá A y B; confirmá o rehacelo.";
+  }else if(floodDraft.length===1)floodMapStatus.textContent="A: inicio marcado. Mové el cursor y tocá el final, o mové el mapa y confirmá con el pin.";
+}
+map.on("move resize",()=>{
+  if(!floodPicking||!floodCenterMarker)return;
+  const p=floodPinPoint();
+  floodCenterMarker.setLatLng(p);
+  if(floodDraft.length===1)floodSetLine(p);
+});
+map.getContainer().addEventListener("pointermove",e=>{
+  if(!floodPicking||floodDraft.length!==1||e.pointerType==="touch"||e.buttons)return;
+  floodSetLine(map.mouseEventToLatLng(e));
+});
+floodRedo.addEventListener("click",()=>{
+  if(!floodPicking)return;
+  floodDraft=[];floodDrawDraft();floodMapStatus.textContent=floodPickCopy();
+});
+floodStepConfirm.addEventListener("click",()=>{
+  if(!floodPicking)return;
+  if(floodDraft.length===2){floodEndPick(true);return;}
+  floodAcceptPoint(floodPinPoint());
+});
+function floodAcceptPoint(point){
+  if(!floodPicking||floodDraft.length===2)return;
+  const p=[point.lat,point.lng].map(n=>Math.round(n*1e5)/1e5);
+  if(!floodPointOK(p)){floodMapStatus.textContent="Marcá un punto dentro de Gran Asunción.";return;}
+  const kind=floodField("floodState");
+  if(kind==="neighborhood"){
+    const barrio=barrioAt(p[0],p[1]);
+    if(!barrio){floodMapStatus.textContent="Tocá dentro de un barrio marcado en el mapa.";return;}
+    floodBarrio=barrio.properties.id;floodEndPick(true);return;
+  }
+  if(floodDraft.length){
+    const meters=L.latLng(floodDraft[0]).distanceTo(L.latLng(p));
+    if(!Number.isFinite(meters)||meters<5){floodMapStatus.textContent="Marcá un final distinto, al menos a 5 m del inicio.";return;}
+    if(meters>1500){floodMapStatus.textContent="El tramo supera 1,5 km. Acercá el final o dividilo en dos reportes.";return;}
+  }
+  floodDraft.push(p);floodDrawDraft();
+  if(floodDraft.length===1)floodSetLine(point);
+}
+map.getContainer().addEventListener("click",e=>{
+  if(!floodPicking||e.target.closest?.(".leaflet-control,.leaflet-popup")||map.dragging?.moved())return;
+  floodAcceptPoint(map.mouseEventToLatLng(e));
+},true);
+
+floodReportForm.addEventListener("change",e=>{if(e.target.name==="floodState"){cancelFloodGps();floodInput=[];floodBarrio=null;floodSync();}});
+$("#floodClearChoice").addEventListener("click",()=>{
+  for(const radio of floodReportForm.querySelectorAll("[name=floodState]"))radio.checked=false;
+  cancelFloodGps();floodBarrio=null;floodInput=[];floodSync();
+});
+$("#floodAction").addEventListener("click",floodOpenReport);
+$("#floodExamplesBtn").addEventListener("click",()=>{
+  floodUseExamples=!floodUseExamples;$("#floodExamplesBtn").textContent=floodUseExamples?"Ocultar ejemplos":"Mostrar ejemplos";floodDraw();
+});
+
+floodBtn.addEventListener("click",()=>{if(!reportTabsLocked)floodDemoToggle(!floodPreviewOn);});
+document.querySelectorAll("[data-mode]").forEach(b=>b.addEventListener("click",()=>{if(!reportTabsLocked)floodDemoToggle(false);}));
+setInterval(()=>{if(floodPreviewOn&&!floodPicking)floodDraw();},60000);
+addEventListener("hashchange",()=>{if(!reportTabsLocked&&location.hash==="#inundacion")floodDemoToggle(true);});
+if(location.hash==="#inundacion")floodDemoToggle(true);
+if(location.hash==="#reportar-inundacion"){
+  floodDemoToggle(true);floodOpenReport();
+  const demoKind=new URLSearchParams(location.search).get("tipo");
+  if(demoKind&&Object.hasOwn(floodName,demoKind)){
+    floodReportForm.querySelector('[name="floodState"][value="'+demoKind+'"]').checked=true;
+    floodSync();
+  }
+}
+
 
 })();

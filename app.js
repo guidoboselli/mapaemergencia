@@ -2259,8 +2259,22 @@ async function fetchAll() {
   return out;
 }
 const yn = (b) => (b == null ? "" : b ? "si" : "no");
-const localIso = (iso) => { const d = new Date(iso), p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+// Las descargas usan la hora de Paraguay, independientemente de la zona horaria del celular.
+let formatoParaguay;
+function localIso(iso) {
+  const fecha = new Date(iso);
+  if (!Number.isFinite(fecha.getTime())) return "";
+  if (!formatoParaguay) {
+    formatoParaguay = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "America/Asuncion", hourCycle: "h23",
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit"
+    });
+  }
+  const partes = {};
+  for (const { type, value } of formatoParaguay.formatToParts(fecha)) partes[type] = value;
+  return `${partes.year}-${partes.month}-${partes.day} ${partes.hour}:${partes.minute}:${partes.second}`;
+}
 // pseudónimo estable por dispositivo: permite contar reportes únicos sin exponer el id original
 const pseudo = (id) => { let h = 2166136261; for (const c of String(id)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return "r" + (h >>> 0).toString(36); };
 function csv(rows) {

@@ -2237,9 +2237,14 @@ $("#openInfo").addEventListener("click", () => openSheet("#sheetInfo"));
 
 /* ---------- contador del corte ---------- */
 function renderClock() {
-  if (!CORTE || Date.now() < CORTE) return;
-  $("#clock").hidden = false;
-  $("#clockH").textContent = Math.floor((Date.now() - CORTE) / 3.6e6) + " h";
+  const ahora = Date.now(), fin = C.CORTE_FIN ? Date.parse(C.CORTE_FIN) : Infinity;
+  const reloj = $("#clock");
+  reloj.hidden = !CORTE || !(ahora >= CORTE && ahora < fin);
+  if (reloj.hidden) return;
+  $("#clockH").textContent = Math.floor((ahora - CORTE) / 3.6e6) + " h";
+  $("#clockDesde").textContent = "Desde " + CORTE.toLocaleDateString("es-PY", {
+    timeZone: "America/Asuncion", day: "2-digit", month: "2-digit"
+  });
 }
 const shareUrl = C.SITIO_URL || (location.protocol.startsWith("http") ? location.href.split("#")[0] : "");
 $("#waBtn").href = "https://wa.me/?text=" + encodeURIComponent((C.TEXTO_COMPARTIR || "") + " " + shareUrl);

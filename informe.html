@@ -78,7 +78,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
   <div class="upd"><span class="dot off" id="dot"></span><span id="upd">Cargando…</span></div>
   <div class="err" id="err" hidden></div>
   <div id="app"></div>
-  <div class="btns"><a class="p" href="./">Ver el mapa</a><button id="share">Compartir</button></div>
+  <div class="btns"><a class="p" href="./">Ver el mapa</a><button id="share" disabled>Compartir</button></div>
   <div class="note">
     <b>Cómo leer estos datos</b>
     <ul>
@@ -180,7 +180,17 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     let h = "";
     // en positivo: cuántos ya tienen luz (hito: más de la mitad)
     const conLuz = sinLuz != null ? 100 - sinLuz : null, hL = D.ventana_h || 24;
-    h += `<p class="lead">${nf(D.vecinos)} vecinos reportaron su situación${conLuz != null ? (conLuz > 50 ? `. Más de la mitad ya tiene luz: el ${pf(conLuz, 0).replace(",0", "")} de los que reportaron en las últimas ${hL} h` : `: el ${pf(conLuz, 0).replace(",0", "")} de los que reportaron en las últimas ${hL} h ya tiene luz`) : ""}${arbTop != null ? CONF ? (despTop ? `. Ya se despejaron ${nf(despTop)} árboles y quedan confirmados en ${nf(arbTop)} puntos${R24 ? " (vistos en las últimas 24 h)" : ""}` : ` y hay árboles caídos confirmados en ${nf(arbTop)} puntos de la ciudad`) : ` y hay ${nf(arbTop)} árboles caídos sin levantar` : ""}.</p>`;
+    let arboles = "";
+    if (arbTop != null) {
+      if (R24 || CONF) {
+        const zona = arbTop === 1 ? "punto confirmado" : "puntos confirmados";
+        const despejados = despTop ? `. Ya se ${despTop === 1 ? "despejó 1 árbol" : "despejaron " + nf(despTop) + " árboles"}` : "";
+        arboles = `${despejados}. Hay ${nf(arbTop)} ${zona} con árboles caídos${R24 ? " (últimas 24 h)" : ""}`;
+      } else {
+        arboles = `. Hay ${nf(arbTop)} ${arbTop === 1 ? "reporte vigente" : "reportes vigentes"} de árboles caídos`;
+      }
+    }
+    h += `<p class="lead">${nf(D.vecinos)} vecinos reportaron su situación${conLuz != null ? (conLuz > 50 ? `. Más de la mitad ya tiene luz: el ${pf(conLuz, 0).replace(",0", "")} de los que reportaron en las últimas ${hL} h` : `: el ${pf(conLuz, 0).replace(",0", "")} de los que reportaron en las últimas ${hL} h ya tiene luz`) : ""}${arboles}.</p>`;
     h += `<div class="kpis k4">
       <div class="kpi acc"><b>${nf(D.vecinos)}</b><span>vecinos reportaron</span></div>
       ${MEJORAS_TOT ? `<div class="kpi ok"><b>✓ ${nf(MEJORAS_TOT)}</b><span>mejoras reportadas</span><small class="kd">volvió la luz, el agua o la señal · de ${nf(Math.max(0, (D.reportes || 0) - (D.vecinos || 0)))} actualizaciones</small></div>`
@@ -283,6 +293,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     if (A.fotos) h += `<p class="sub">${nf(A.fotos)} fotos de árboles subidas por vecinos.</p>`;
 
     $("#app").innerHTML = h;
+    $("#share").disabled = false;
   }
 
   const toggle = (el) => { const k = el.dataset.rk; abierto = abierto === k ? null : k; const y = el.getBoundingClientRect().top; render(last); const n = document.querySelector(`[data-rk="${k}"]`); if (n) scrollBy(0, n.getBoundingClientRect().top - y); };
@@ -334,8 +345,10 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
 
   $("#share").addEventListener("click", async () => {
     const url = location.href.split("#")[0];
-    const D = last || {}, A = D.arboles || {};
-    const t = `Informe en vivo del mapa de emergencia del Gran Asunción: ${nf(D.vecinos)} vecinos reportaron${D.luz != null ? `, ${pf(100 - D.luz, 0)} sigue sin luz` : ""}${A.vigentes != null ? ` y hay ${nf(A.vigentes)} árboles caídos` : ""}.`;
+    // Compartir el mismo resumen visible, con sus unidades y períodos.
+    const resumen = $("#app .lead")?.textContent;
+    if (!resumen) return;
+    const t = `Informe en vivo del mapa de emergencia del Gran Asunción. ${resumen}`;
     if (navigator.share) { try { await navigator.share({ title: document.title, text: t, url }); } catch (e) {} }
     else location.href = "https://wa.me/?text=" + encodeURIComponent(t + " " + url);
   });

@@ -277,9 +277,10 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
         <small class="fotoh">Que no se vean personas ni patentes. La foto se publica junto al árbol en el mapa.</small></div></div>
     <div class="q"><span>Comentario <small style="font-weight:400;color:var(--mut)">(opcional · no se publica, lo leen solo los organizadores)</small></span>
       <textarea id="nota" maxlength="140" placeholder="Ej: cable caído en la esquina, cortaron el agua a las 8…"></textarea><div class="cnt"><span id="cnt">0</span>/140</div></div>
+    <p class="privacy" id="privCasa"><b>Tu ubicación aproximada (unos 100 m) y el estado de tus servicios son públicos y se pueden descargar.</b> El comentario queda privado. <a href="terminos.html#casa" target="_blank" rel="noopener">Ver detalles de privacidad</a></p>
     <div class="err" id="err" role="alert"></div>
-    <button class="btn primary send" id="sendBtn">Enviar reporte</button>
-    <p class="privacy">Anónimo: no pedimos nombre ni teléfono y la ubicación se guarda aproximada. <a href="terminos.html" target="_blank" rel="noopener">Términos</a><br>Usá siempre el mismo navegador para actualizar (evitá el modo incógnito).<br><b>¿Emergencia? Llamá al 911.</b> Este mapa no avisa a ninguna autoridad.</p>
+    <button class="btn primary send" id="sendBtn" aria-describedby="privCasa">Enviar reporte</button>
+    <p class="privacy">Usá siempre el mismo navegador para actualizar (evitá el modo incógnito).<br><b>¿Emergencia? Llamá al 911.</b> Este mapa no avisa a ninguna autoridad.</p>
   </div>
   <div class="done" id="doneWrap" hidden>
     <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="#1f9d55"/><path d="M17 29l7 7 15-16" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -314,9 +315,10 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
         <label class="btn ghost fotob"><input type="file" id="aFotoIn" accept="image/*" hidden><span id="aFotoLbl">Sacar o elegir foto</span></label>
         <div id="aFotoPrev" hidden><img id="aFotoImg" alt="Vista previa de la foto"><button type="button" class="lk" id="aFotoDel">Quitar foto</button></div>
         <small class="fotoh">Que no se vean personas ni patentes. La foto se publica junto al árbol en el mapa.</small></div>
+      <p class="privacy" id="privArbol"><b>La ubicación del árbol se publica con más detalle que la de tu casa.</b> Se pueden descargar las coordenadas y los enlaces a las fotos. <a href="terminos.html#arbol" target="_blank" rel="noopener">Ver detalles de privacidad</a></p>
       <div class="err" id="aErr" role="alert"></div>
-      <button class="btn primary send" id="aSend">Marcar árbol</button>
-      <p class="privacy">Anónimo, como el resto del mapa. Podés marcar todos los árboles que veas.</p>
+      <button class="btn primary send" id="aSend" aria-describedby="privArbol">Marcar árbol</button>
+      <p class="privacy">Podés marcar todos los árboles que veas.</p>
     </div>
     <div class="done" id="aDone" hidden><svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="#1f9d55"/><path d="M17 29l7 7 15-16" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <h3 id="aDoneH">Árbol marcado</h3>
@@ -491,7 +493,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   </div>
   <details class="open" id="open">
     <summary>Datos abiertos y descargas</summary>
-    <p>Iniciativa ciudadana independiente, no oficial. Todos los reportes son públicos y anónimos, con licencia libre (CC BY 4.0). Descargalos para analizarlos en Excel, QGIS o Power BI.</p>
+    <p>Iniciativa ciudadana independiente, no oficial. Los datos públicos tienen licencia CC BY 4.0. Los comentarios privados quedan fuera de las descargas. Descargalos para analizarlos en Excel, QGIS o Power BI.</p>
     <div class="dl">
       <button class="btn ghost" data-dl="barrios-csv">Resumen por barrio <small>CSV · período elegido</small></button>
       <button class="btn ghost" data-dl="barrios-geojson">Barrios con estado <small>GeoJSON · para QGIS</small></button>
@@ -590,10 +592,11 @@ a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important
     <div class="q"><span>Detalles <small style="font-weight:400;color:var(--mut)">(opcional)</small></span>
       <textarea id="ptDetalle" maxlength="300" placeholder="Ej: Starlink gratis, pedí la clave en caja. Abierto hasta las 22 h."></textarea></div>
     <div class="q"><span>Contacto público <small style="font-weight:400;color:var(--mut)">(opcional, se muestra a todos)</small></span><input class="fld" id="ptContacto" maxlength="40" inputmode="tel" placeholder="Ej: 0981 123 456"></div>
+    <p class="privacy" id="privPunto"><b>La ubicación del punto se publica con más detalle que la de tu casa.</b> Cualquiera puede descargar el nombre, las coordenadas, lo que ofrecés, los detalles y el contacto que agregues. <a href="terminos.html#ayuda" target="_blank" rel="noopener">Ver detalles de privacidad</a></p>
     <label class="chk"><input type="checkbox" id="ptResp"> <span>Soy el responsable de este lugar o tengo su permiso para publicarlo</span></label>
     <div class="err" id="ptErr" role="alert"></div>
-    <button class="btn primary send" id="ptSend">Publicar punto</button>
-    <p class="privacy">Los puntos son públicos. Si alguien confirma que «ya no está», deja de destacarse en el mapa.</p>
+    <button class="btn primary send" id="ptSend" aria-describedby="privPunto">Publicar punto</button>
+    <p class="privacy">Si el punto deja de ofrecer ayuda, avisá desde su ficha con «Ya no está».</p>
   </div>
   <div class="done" id="ptDone" hidden>
     <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="#1f9d55"/><path d="M17 29l7 7 15-16" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>

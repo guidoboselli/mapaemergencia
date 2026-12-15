@@ -412,16 +412,17 @@ function aggregate(all = current()) {
   }
   return A;
 }
-function value(a) {
-  if (view.mode === "luz") return a.n >= MIN ? a.luz0 / a.n : null;
-  if (view.mode === "agua") return a.n >= MIN ? a.agua0 / a.n : null;
-  if (view.mode === "senal") {
+function value(a, mode = view.mode) {
+  if (mode === "luz") return a.n >= MIN ? a.luz0 / a.n : null;
+  if (mode === "agua") return a.n >= MIN ? a.agua0 / a.n : null;
+  if (mode === "senal") {
     if (view.op) { const o = a.ops[view.op]; return o && o.n >= MIN ? (o.l[0] + 0.5 * o.l[1]) / o.n : null; }
     return a.n >= MIN ? a.sen : null;
   }
   return a.n >= MIN ? a.crit : null;
 }
-const colorFor = (v) => (v == null ? COL.nd : v >= 0.6 ? COL.bad : v >= 0.3 ? COL.mid : COL.ok);
+const band = (v) => (v == null ? "nd" : v >= 0.6 ? "bad" : v >= 0.3 ? "mid" : "ok");
+const colorFor = (v) => COL[band(v)];
 
 /* ---------- mapa ---------- */
 const map = L.map("map", { zoomControl: false, preferCanvas: true, attributionControl: true }).setView([-25.31, -57.56], 12);
@@ -527,16 +528,21 @@ function popupHtml(f) {
   const detalle = op ? a.ops[op] : a;
   const n = detalle?.n ?? 0;
   const v = value(a);
-  const EST = { general: ["Crítico", "Complicado", "Mayormente bien"], luz: ["Mayoría sin luz", "Mitad sin luz", "Mayoría con luz"], agua: ["Mayoría sin agua", "Mitad sin agua", "Mayoría con agua"], senal: ["Mala señal", "Señal irregular", "Buena señal"] }[view.mode] || ["Crítico", "Complicado", "Bien"];
-  const est = v == null ? null : v >= 0.6 ? [EST[0], COL.bad] : v >= 0.3 ? [EST[1], COL.mid] : [EST[2], COL.ok];
-  // cifra en positivo: % con el servicio (mismo corte que el semáforo: 70% o más verde, 40% a 69% amarillo)
-  const cifra = (t, ok, tot, sub) => {
-    const p = tot ? ok / tot : null, c = p == null ? COL.nd : p >= 0.7 ? COL.ok : p > 0.4 ? COL.mid : COL.bad;
+  const EST = {
+    general: { bad: "Crítico", mid: "Complicado", ok: "Mayormente bien" },
+    luz: { bad: "Mayoría sin luz", mid: `${a.luz0} de ${a.n} sin luz`, ok: "Mayoría con luz" },
+    agua: { bad: "Mayoría sin agua", mid: `${a.agua0} de ${a.n} sin agua`, ok: "Mayoría con agua" },
+    senal: { bad: "Mala señal", mid: "Señal irregular", ok: "Buena señal" }
+  };
+  const est = v == null ? null : [(EST[view.mode] || EST.general)[band(v)], colorFor(v)];
+  // Mostramos el porcentaje positivo, pero el color sigue la misma regla que la capa de cada servicio.
+  const cifra = (modo, t, ok, tot, sub) => {
+    const p = tot ? ok / tot : null, c = colorFor(value(a, modo));
     return `<div class="pt"><span>${t}</span><b style="color:${c}">${p == null ? "–" : pct(p)}</b><small>${sub}</small></div>`;
   };
   const sl = op ? a.ops[op]?.l || [0, 0, 0] : [a.sen0, a.sen1, a.n - a.sen0 - a.sen1];
   const sn = op ? n : a.n;
-  const cifras = a.n ? `<div class="pts">${cifra("Luz", a.n - a.luz0, a.n, "con luz")}${cifra("Agua", a.n - a.agua0, a.n, "con agua")}${cifra(op ? esc(op) : "Señal", sl[2], sn, sl[1] ? `buena · ${sl[1]} va y viene` : "buena")}</div>` : "";
+  const cifras = a.n ? `<div class="pts">${cifra("luz", "Luz", a.n - a.luz0, a.n, "con luz")}${cifra("agua", "Agua", a.n - a.agua0, a.n, "con agua")}${cifra("senal", op ? esc(op) : "Señal", sl[2], sn, sl[1] ? `buena · ${sl[1]} va y viene` : "buena")}</div>` : "";
   // líneas cortas: cambios de luz y árboles
   const cut = Date.now() - view.hours * 3600e3;
   const cb = CAMBIOS.filter((c) => c.barrio_id === f.properties.id && c.servicio === "luz" && new Date(c.created_at).getTime() >= cut);
@@ -691,7 +697,6 @@ function renderRanking() {
     n: (x, y) => AGG[y].n - AGG[x].n || value(AGG[y]) - value(AGG[x]),
     az: (x, y) => nm(x).localeCompare(nm(y), "es")
   }[view.sort];
-  const band = (v) => (v >= 0.6 ? "bad" : v >= 0.3 ? "mid" : "ok");
   const withData = (id) => value(AGG[id]) != null && (!view.col || band(value(AGG[id])) === view.col);
   const q = $("#q").value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
   const match = (id) => !q || nomB(BY_ID[id]).toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").includes(q);

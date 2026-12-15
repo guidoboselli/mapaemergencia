@@ -83,7 +83,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     <b>Cómo leer estos datos</b>
     <ul>
       <li>Son reportes anónimos de vecinos, sin verificar. Cada "vecino" es un celular o navegador. "Actualizaciones" son las veces que un vecino volvió a reportar, incluidos los "sigo igual", que mantienen al día el color del barrio. "Cambios de estado" son las actualizaciones en las que a un vecino le volvió o se le cortó la luz, el agua o la señal.</li>
-      <li>Luz, agua y señal: último reporte de cada vecino en las últimas 12 h. La evolución muestra el % de reportes de cada hora. Ojo: quien sigue sin luz vuelve a reportar más seguido que a quien ya le volvió, así que el % sin luz tiende a exagerar.</li><li>Recuperación: de los vecinos que reportaron sin luz y después actualizaron su reporte, cuántos dicen que ya les volvió. Progreso: cambios de las últimas 6 h.</li>
+      <li>Luz, agua y señal: último reporte de cada vecino en las últimas 12 h. La evolución muestra el % de reportes de cada hora. Ojo: quien sigue sin luz vuelve a reportar más seguido que a quien ya le volvió, así que el % sin luz tiende a exagerar.</li><li>Recuperación: de los vecinos que reportaron sin luz y después actualizaron su reporte, cuántos dicen que ya les volvió. Progreso: avisos de cambios de las últimas 6 h. Un mismo vecino puede informar varios cambios.</li>
       <li>Árboles: los confirmados son zonas de ~100 m con un árbol reportado por 2 o más vecinos, por uno con foto, o por uno y confirmado por otro ("sigue ahí"). Sale del conteo cuando 2 vecinos dicen que ya lo levantaron, o cuando alguien sube la foto del lugar despejado. Los despejados suman a los vecinos que avisaron que levantaron el árbol de su cuadra, a los despejados con esas confirmaciones y a los que registraron las cuadrillas. Un árbol que levantan sin que nadie lo marque sigue contando hasta que alguien avise.</li>
     </ul>
     Se actualiza solo cada 5 minutos. Datos abiertos y código en <a id="repo" href="https://github.com/guidoboselli/mapaemergencia">GitHub</a>.
@@ -209,8 +209,10 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
       const c6 = Date.now() - 6 * 3600e3;
       const k = (sv, cb, d) => CAMB.filter((c) => c.servicio === sv && c.cambio === cb && (!d || Date.parse(c.created_at) >= c6)).length;
       const luzV = k("luz", "volvio", 1), luzC = k("luz", "se_corto", 1), aguaV = k("agua", "volvio", 1), arbL = k("arbol", "levantado", 1);
-      h += `<h2>Progreso · últimas 6 h</h2><p class="sub">Vecinos que actualizaron su reporte con buenas noticias · en 24 h: ${nf(k("luz", "volvio"))} recuperaron la luz y ${nf(k("luz", "se_corto"))} la perdieron</p>`;
-      h += `<div class="kpis k4"><div class="kpi ok"><b>▲ ${nf(luzV)}</b><span>recuperaron la luz</span></div><div class="kpi ok"><b>▲ ${nf(aguaV)}</b><span>recuperaron el agua</span></div><div class="kpi ok"><b>${nf(arbL)}</b><span>árboles levantados</span></div><div class="kpi"><b>▼ ${nf(luzC)}</b><span>volvieron a perder la luz</span></div></div>`;
+      const aviso = (n) => n === 1 ? "aviso" : "avisos";
+      const vueltas = k("luz", "volvio"), cortes = k("luz", "se_corto");
+      h += `<h2>Progreso · últimas 6 h</h2><p class="sub">Un vecino puede informar varios cambios. En 24 h hubo ${nf(vueltas)} ${aviso(vueltas)} de que volvió la luz y ${nf(cortes)} ${aviso(cortes)} de corte.</p>`;
+      h += `<div class="kpis k4"><div class="kpi ok"><b>▲ ${nf(luzV)}</b><span>${aviso(luzV)} de que volvió la luz</span></div><div class="kpi ok"><b>▲ ${nf(aguaV)}</b><span>${aviso(aguaV)} de que volvió el agua</span></div><div class="kpi ok"><b>${nf(arbL)}</b><span>árboles levantados</span></div><div class="kpi"><b>▼ ${nf(luzC)}</b><span>${aviso(luzC)} de corte de luz</span></div></div>`;
       // por hora: verde hacia arriba (volvió), rojo hacia abajo (se cortó)
       const now = new Date(); now.setMinutes(0, 0, 0); const cols = [];
       for (let i = 23; i >= 0; i--) {
@@ -222,8 +224,8 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
       let g = `<line x1="24" x2="${W}" y1="${mid}" y2="${mid}" stroke="var(--line)"/>`;
       cols.forEach((c, i) => {
         const x = 26 + i * bw, hu = (c.up / mx) * 60, hd = (c.dn / mx) * 60;
-        if (c.up) g += `<rect x="${x}" y="${mid - hu}" width="${bw - 2}" height="${hu}" fill="var(--ok)" rx="1"><title>${c.h} h: ${c.up} recuperaron la luz</title></rect>`;
-        if (c.dn) g += `<rect x="${x}" y="${mid}" width="${bw - 2}" height="${hd}" fill="var(--badf)" rx="1"><title>${c.h} h: ${c.dn} la perdieron</title></rect>`;
+        if (c.up) g += `<rect x="${x}" y="${mid - hu}" width="${bw - 2}" height="${hu}" fill="var(--ok)" rx="1"><title>${c.h} h: ${c.up} ${aviso(c.up)} de que volvió la luz</title></rect>`;
+        if (c.dn) g += `<rect x="${x}" y="${mid}" width="${bw - 2}" height="${hd}" fill="var(--badf)" rx="1"><title>${c.h} h: ${c.dn} ${aviso(c.dn)} de corte de luz</title></rect>`;
         if (i % 4 === 0) g += `<text x="${x + bw / 2}" y="${H - 4}" text-anchor="middle">${c.h}h</text>`;
       });
       g += `<text x="2" y="${mid - 48}">▲</text><text x="2" y="${mid + 56}">▼</text>`;
@@ -231,7 +233,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
       const net = {};
       for (const c of CAMB) if (c.servicio === "luz" && NOMBRE[c.barrio_id] && Date.parse(c.created_at) >= c6) net[c.barrio_id] = (net[c.barrio_id] || 0) + (c.cambio === "volvio" ? 1 : -1);
       const top = Object.entries(net).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
-      if (top.length) h += `<div class="rk" style="margin-top:8px"><h3>Barrios que más mejoran</h3><ol>${top.map(([id, v]) => `<li><span>${esc(NOMBRE[id])}</span><span><b style="color:var(--ok)">+${nf(v)}</b><small>hogares con luz</small></span></li>`).join("")}</ol></div>`;
+      if (top.length) h += `<div class="rk" style="margin-top:8px"><h3>Saldo de avisos de luz por barrio</h3><ol>${top.map(([id, v]) => `<li><span>${esc(NOMBRE[id])}</span><span><b style="color:var(--ok)">+${nf(v)}</b><small>reposiciones menos cortes</small></span></li>`).join("")}</ol></div>`;
     }
     // por ciudad (parche 14)
     const CI = (D.ciudades || []).filter((c) => c.n >= 3);

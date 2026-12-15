@@ -362,7 +362,7 @@ function renderLive() {
   if (!STATS) { $("#liveTxt").textContent = pre; return; }
   $("#liveTxt").textContent = STATS.vecinos < 25
     ? pre + " · " + fmt(STATS.vecinos) + " vecinos reportaron. ¡Sumate!"
-    : pre + " · " + fmt(STATS.vecinos) + " vecinos · " + fmt(STATS.ultima_hora) + " en la última hora";
+    : pre + " · " + fmt(STATS.vecinos) + " vecinos · " + fmt(STATS.ultima_hora) + (STATS.ultima_hora === 1 ? " reporte" : " reportes") + " en la última hora";
 }
 async function loadStats() { try { STATS = await store.stats(); renderLive(); renderStatsBox(); if (typeof renderArbRes === "function") renderArbRes(); } catch (e) { console.error(e); } }
 function current() {
@@ -795,7 +795,7 @@ function resumenTexto() {
   return [`🚦 Asunción · ${hh} h · ${fmt(n)} vecinos reportaron (${perShort()})`,
     `💡 Sin luz: ${pct(sinLuz)} de los vecinos${tend}`,
     `🚰 Sin agua: ${pct(sinAgua)}`,
-    vol ? `✅ A ${fmt(vol)} vecinos les volvió la luz en las últimas ${PROG_H} h` : "",
+    vol ? `✅ ${avisos(vol)} de que volvió la luz en las últimas ${PROG_H} h` : "",
     recupTxt(true) ? `💚 ${recupTxt(true)}` : "",
     crit.length ? `🔴 Más críticos: ${crit.join(", ")}` : "",
     arb ? `🌳 Árboles caídos en ${fmt(arb)} cuadras${arbG ? ` (${fmt(arbG)} cortan el paso o están sobre cables)` : ""}` : "",
@@ -1264,6 +1264,7 @@ document.addEventListener("click", (e) => {
 
 // recuperación (parche 16): de los que reportaron sin luz y volvieron a actualizar, cuántos ya tienen luz
 const PROG_H = 6;
+const avisos = (n) => `${fmt(n)} ${n === 1 ? "aviso" : "avisos"}`;
 function recupTxt(corto) {
   const r = STATS && STATS.recup, hay = r && r.actualizaron >= 30 && r.recuperaron;
   const p = hay ? r.recuperaron / r.actualizaron : 0, de10 = Math.round(p * 10);
@@ -1294,13 +1295,13 @@ function renderProgreso(cells) {
   const net = {};
   for (const c of rec) if (c.servicio === "luz" && BY_ID[c.barrio_id]) net[c.barrio_id] = (net[c.barrio_id] || 0) + (c.cambio === "volvio" ? 1 : -1);
   const top = Object.entries(net).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 2);
-  const otros = [aguaV && `▲ ${fmt(aguaV)} el agua`, senV && `▲ ${fmt(senV)} la señal`, arbL && `${fmt(arbL)} árbol${arbL > 1 ? "es" : ""} levantado${arbL > 1 ? "s" : ""}`].filter(Boolean);
+  const otros = [aguaV && `▲ ${avisos(aguaV)} de que volvió el agua`, senV && `▲ ${avisos(senV)} de mejora de señal`, arbL && `${fmt(arbL)} árbol${arbL > 1 ? "es" : ""} levantado${arbL > 1 ? "s" : ""}`].filter(Boolean);
   el.innerHTML = `<b>Buenas noticias</b>${recupTxt()}
     <small class="bnp">En ${per}</small>
-    <div class="bn"><span>▲ ${fmt(luzV)}</span> hogar${luzV === 1 ? "" : "es"} recuperaron la luz</div>
+    <div class="bn"><span>▲ ${fmt(luzV)}</span> ${luzV === 1 ? "aviso" : "avisos"} de que volvió la luz</div>
     ${otros.length ? `<div class="bn2">${otros.join(" · ")}</div>` : ""}
-    ${top.length ? `<div class="ptop">Barrios que más mejoran: ${top.map(([id, v]) => `<button data-id="${esc(id)}">${esc(nomB(BY_ID[id]))} <b>+${v}</b></button>`).join("")}</div>` : ""}
-    ${luzC ? `<small class="pcl">En el mismo período, ${fmt(luzC)} hogar${luzC === 1 ? "" : "es"} volvieron a perder la luz.</small>` : ""}`;
+    ${top.length ? `<div class="ptop">Saldo de avisos de luz (reposiciones menos cortes): ${top.map(([id, v]) => `<button data-id="${esc(id)}">${esc(nomB(BY_ID[id]))} <b>+${v}</b></button>`).join("")}</div>` : ""}
+    ${luzC ? `<small class="pcl">En el mismo período hubo ${avisos(luzC)} de corte de luz.</small>` : ""}`;
 }
 $("#prog").addEventListener("click", onPickBarrio);
 $("#sort").addEventListener("change", (e) => { view.sort = e.target.value; renderList(); });

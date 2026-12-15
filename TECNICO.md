@@ -27,6 +27,14 @@ Todo lo necesario para entender, mejorar o replicar el mapa en otra ciudad. Para
 - `vendor/`: Leaflet 1.9.4 y supabase-js 2.45.4, incluidos para no depender de otros servidores.
 - Íconos y `og.png`: favicon y vista previa al compartir.
 
+### Actualizar las bibliotecas locales
+
+La caché de `vendor/` dura un año. Las referencias de portada identifican las versiones iniciales. El archivo auxiliar `vendor/591.supabase.js` lo resuelve el propio cliente desde su carpeta, sin heredar la consulta de la URL principal.
+
+1. Conservá los archivos actuales para las pestañas abiertas. Para cada actualización creá una nueva carpeta, por ejemplo `vendor/supabase-VERSION/`, con el paquete completo y sus archivos auxiliares. En Leaflet mantené juntos el JS, el CSS y los recursos relativos que use la versión.
+2. Publicá primero los recursos y después cambiá las referencias de `index.html` a la carpeta nueva. Si hay que corregir una versión publicada, usá una ruta nueva incluso cuando la versión del proveedor no cambie.
+3. Abrí el mapa con la caché anterior, verificá en Red las URL nuevas y probá también una carga sin caché. Para volver atrás, restaurá las referencias anteriores en la portada.
+
 ## Probar sin instalar nada
 
 Abrí `index.html` con doble clic. Con `SUPABASE_URL` vacío arranca en **modo prueba**: los reportes quedan solo en ese navegador. "Datos de ejemplo" carga datos inventados y "Ver aviso" muestra el aviso de cambios.

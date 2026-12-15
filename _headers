@@ -1,4 +1,5 @@
-# Caché del navegador (Cloudflare). Las librerías no cambian nunca: un año.
+# Caché de un año. No reemplazar una versión publicada en la misma URL.
+# Actualizar las referencias en index.html y conservar los auxiliares juntos (ver TECNICO.md).
 /vendor/*
   Cache-Control: public, max-age=31536000, immutable
 # Mapa de barrios e imágenes: cambian muy rara vez.

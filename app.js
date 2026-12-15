@@ -2063,8 +2063,12 @@ function contactLink(c) {
   if (/^09\d{8}$/.test(d)) return `<a class="c" href="https://wa.me/595${d.slice(1)}" target="_blank" rel="noopener">WhatsApp ${esc(c)}</a>`;
   return `<a class="c" href="tel:${esc(d)}">Llamar ${esc(c)}</a>`;
 }
-function puntoPopup(p) {
+function puntoPopup(p, voto) {
   const st = pState(p), f = BY_ID[p.barrio_id];
+  const respuesta = voto == null ? ""
+    : st.k === "off" ? "Gracias por avisar. El punto figura como no disponible."
+    : voto ? "¡Gracias por confirmar! El punto sigue activo."
+    : "Registramos tu aviso. Falta que otro vecino confirme que ya no está.";
   return `<div class="pp"><h3>${esc(p.nombre)}</h3>
     ${p.es_responsable ? '<div class="by">Publicado por el propio lugar</div>' : ""}
     <div class="m">${f ? esc(nomB(f)) : "Gran Asunción"} · <span class="st ${st.k}">${esc(st.txt)}</span></div>
@@ -2072,16 +2076,17 @@ function puntoPopup(p) {
     ${p.detalle ? `<div style="margin-top:4px">${esc(p.detalle)}</div>` : ""}
     <div class="acts">${contactLink(p.contacto)}
       <button class="y" data-vote="1" data-id="${esc(p.id)}">Sigue activo</button><button class="n" data-vote="0" data-id="${esc(p.id)}">Ya no está</button></div>
-    <div class="vmsg" id="vmsg"></div>
+    <div class="vmsg" id="vmsg" role="status">${respuesta}</div>
     ${st.si || st.no ? `<div class="m" style="margin:4px 0 0">${st.si} confirmaron · ${st.no} dijeron que no está (72 h)</div>` : ""}
   </div>`;
 }
 let openPuntoId = null;
-function openPunto(id) {
+function openPunto(id, voto) {
   const p = PUNTOS.get(String(id)); if (!p) return;
-  openPuntoId = String(id);
+  // Abrir una ficha cierra la anterior. Guardamos el ID después de ese cierre.
   L.popup({ maxWidth: 290, offset: [0, -30], autoPanPaddingTopLeft: [10, TOPPAD], autoPanPaddingBottomRight: [10, 90] })
-    .setLatLng([p.lat, p.lng]).setContent(puntoPopup(p)).openOn(map);
+    .setLatLng([p.lat, p.lng]).setContent(puntoPopup(p, voto)).openOn(map);
+  openPuntoId = String(id);
 }
 map.on("popupclose", () => (openPuntoId = null));
 $("#map").addEventListener("click", async (e) => {
@@ -2094,7 +2099,7 @@ $("#map").addEventListener("click", async (e) => {
     const v = await store.insertVoto({ punto_id: isNaN(+id) ? id : +id, device_id: deviceId, activo });
     voted[id] = Date.now(); ls.set("sb_votes", voted);
     addVoto({ ...v, device_id: deviceId }); renderAyuda();
-    openPunto(id); setTimeout(() => { const m = $("#vmsg"); if (m) m.textContent = activo ? "¡Gracias por confirmar!" : "Gracias, lo marcamos como no disponible."; }, 30);
+    if (openPuntoId === id) openPunto(id, activo);
   } catch (er) { msg.textContent = er.message || "No se pudo enviar."; b.disabled = false; }
 });
 function refPoint() {

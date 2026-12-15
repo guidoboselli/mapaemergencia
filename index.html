@@ -85,7 +85,7 @@ button{cursor:pointer}
   <button class="info" id="shareTop" aria-label="Compartir el mapa"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="16" cy="5" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="11" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="17" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.3 9.8l5.4-3.2M8.3 12.2l5.4 3.2" stroke="currentColor" stroke-width="2"/></svg><span>Compartir</span></button>
 </header>
 <div id="chrome" style="position:fixed;z-index:999;left:0;right:0">
-  <div class="aviso" id="avisoDb" hidden role="status"><b>Mucha demanda:</b> estamos ampliando el mapa y en unos minutos vuelve a mostrar datos. Si reportás ahora, tu reporte se guarda y se envía solo.</div>
+  <div class="aviso" id="avisoDb" hidden role="status"><b>No pudimos actualizar el mapa.</b> <span id="ultimaLectura"></span> <button type="button" id="reintentarMapa">Reintentar</button></div>
   <div class="aviso man" id="avisoMan" hidden role="status"></div>
   <div class="demo" id="demo"><b>Prueba:</b> <span>datos solo en este equipo</span>
     <button id="demoSeed">Datos de ejemplo</button><button id="demoClear">Borrar</button></div>

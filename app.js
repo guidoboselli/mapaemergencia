@@ -323,7 +323,10 @@ function setStatus(on) { live = on; renderLive(); }
 // aviso automático: aparece si la base no responde y se va solo cuando vuelve
 function renderAvisos() {
   const down = !DEMO && loadErr;
-  if ($("#avisoDb").hidden === !down) return;
+  if (down) {
+    const ultima = Math.max(lastLoad || 0, lastPoll);
+    $("#ultimaLectura").textContent = ultima ? "Última actualización " + agoShort(ultima) + "." : "Todavía no hay datos cargados.";
+  }
   $("#avisoDb").hidden = !down;
 }
 if (C.AVISO) { $("#avisoMan").textContent = C.AVISO; $("#avisoMan").hidden = false; }
@@ -358,7 +361,7 @@ function renderLive() {
   try { renderAvisos(); } catch (e) {}
   $("#liveDot").classList.toggle("on", live);
   // si el canal en vivo está lleno o caído pero los datos cargan, se actualiza cada pocos minutos
-  const pre = live ? (DEMO ? "Prueba" : "En vivo") : lastLoad ? (POLL ? "Actualizado " + agoShort(lastPoll || lastLoad) : "Se actualiza cada 3 min") : loadErr ? "Reconectando…" : slowLoad ? "Cargando, hay mucha gente conectada…" : "Conectando…";
+  const pre = live ? (DEMO ? "Prueba" : "En vivo") : lastLoad ? (POLL ? "Actualizado " + agoShort(Math.max(lastPoll, lastLoad)) : "Se actualiza cada 3 min") : loadErr ? "Reconectando…" : slowLoad ? "Cargando, hay mucha gente conectada…" : "Conectando…";
   if (!STATS) { $("#liveTxt").textContent = pre; return; }
   $("#liveTxt").textContent = STATS.vecinos < 25
     ? pre + " · " + fmt(STATS.vecinos) + " vecinos reportaron. ¡Sumate!"
@@ -1773,7 +1776,7 @@ function renderEnvio() {
   } else if (pen) {
     el.className = "envio"; el.hidden = false;
     const conFoto = ls.get("sb_foto_pend", null) != null;
-    el.innerHTML = `<span>${conFoto ? "Tu reporte y la foto están guardados en el teléfono y se envían" : "Tu reporte está guardado en el teléfono y se envía"} solo cuando haya señal. Todavía no aparece para los demás.</span>`;
+    el.innerHTML = `<span>${conFoto ? "Tu reporte y la foto están guardados en este equipo." : "Tu reporte está guardado en este equipo."} Dejá la página abierta o volvé a abrirla para reintentar el envío.</span>`;
   } else el.hidden = true;
 }
 document.addEventListener("click", (e) => {
@@ -1810,8 +1813,8 @@ function showDone(st) {
   $("#formWrap").hidden = true; $("#quick").hidden = true; $("#doneWrap").hidden = false;
   $("#doneWrap h3").textContent = st === "offline" ? "Guardado en tu teléfono" : st === "wait" ? "Reporte pendiente" : "¡Gracias! Reporte enviado";
   $("#doneWrap p").textContent = st === "offline"
-    ? "No hay conexión ahora. Se envía solo apenas vuelva la señal, mejor si dejás esta página abierta. Hasta entonces no aparece para los demás."
-    : st === "wait" ? "Se envía solo en menos de un minuto (hay un límite de 1 reporte por minuto)."
+    ? "El reporte todavía no es público. Dejá abierta esta página o volvé a abrirla en este navegador para reintentar el envío."
+    : st === "wait" ? "Reporte guardado. La página reintentará el envío cuando pase el límite de un reporte por minuto."
     : "Si algo cambia, actualizá tu estado: así el mapa sigue al día.";
   $("#doneMine").innerHTML = miReporteHtml();
   updateDock();
@@ -1904,7 +1907,7 @@ async function quickSend(k) {
   const m = ls.get("sb_mine", null); if (m) { form.luz = m.luz; form.agua = m.agua; form.nivel = lvl(m); paintForm(); }
   return st;
 }
-const stMsg = (st, k) => (st === "sent" ? "¡Listo! " + QLABEL[k] + "." : st === "wait" ? "Anotado. Se envía en menos de un minuto." : "Sin conexión: guardado, se envía cuando vuelva la señal.");
+const stMsg = (st, k) => (st === "sent" ? "¡Listo! " + QLABEL[k] + "." : st === "wait" ? "Guardado. El envío sigue pendiente." : "Guardado en este equipo. Volvé a abrir el mapa si cerrás la página antes del envío.");
 function irAPreguntaArbol() {
   if (ARBOL_ON) return abrirArbolForm();
   form.arbol = null; paintForm();
@@ -2404,7 +2407,19 @@ if (DEMO) {
 }
 
 /* ---------- arranque ---------- */
+let cargandoMapa = false, reintentoMapa;
+$("#reintentarMapa").addEventListener("click", async () => {
+  const boton = $("#reintentarMapa");
+  boton.disabled = true;
+  try {
+    if (POLL && lastLoad) await pollNuevos();
+    else await load();
+  } finally { boton.disabled = false; }
+});
 async function load() {
+  if (cargandoMapa) return;
+  cargandoMapa = true;
+  clearTimeout(reintentoMapa);
   try {
     const rows = await store.load();
     if (!DEMO) reports.clear();
@@ -2414,8 +2429,8 @@ async function load() {
   } catch (e) {
     console.error(e); loadErr = true; renderLive();
     // si la base no responde, reintenta con espera al azar (20–60 s) para no golpearla todos a la vez
-    if (!lastLoad) setTimeout(load, 20000 + Math.random() * 40000);
-  }
+    if (!lastLoad) reintentoMapa = setTimeout(load, 20000 + Math.random() * 40000);
+  } finally { cargandoMapa = false; }
 }
 // límites de las ciudades (línea marcada) y su nombre con el mapa alejado
 // fuera del Gran Asunción el mapa se oscurece: un polígono del tamaño del mundo con las ciudades como huecos

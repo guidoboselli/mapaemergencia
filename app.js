@@ -1437,7 +1437,7 @@ addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
 $("#openList").addEventListener("click", () => { verTodos = false; renderList(true); openSheet("#sheetList"); loadCambios(); });
 $("#openReport").addEventListener("click", () => {
   resetForm(); openSheet("#sheetReport");
-  if (ARBOL_ON && arbOn) { resetArbForm(); setTab("arb"); aGps(); }
+  if (ARBOL_ON && arbOn) { resetArbForm(); setTab("arb"); }
 });
 
 /* ---------- formulario de reporte ---------- */
@@ -1554,17 +1554,17 @@ $("#pickBtn").addEventListener("click", () => startPick(form.lat, form.lng, null
 function setTab(t) {
   $$("#rtabs [data-rt]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.rt === t));
   $("#tabCasa").hidden = t !== "casa"; $("#tabArb").hidden = t !== "arb";
+  if (t === "arb") $("#sheetReport").scrollTop = 0;
 }
 $("#rtabs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-rt]"); if (!b) return;
   setTab(b.dataset.rt);
-  if (b.dataset.rt === "arb" && aF.lat == null && !$("#arbForm").hidden) aGps();
 });
 if (!ARBOL_ON) $("#rtabs").remove();
 // árboles: cada celular marca todos los que quiera (tabla «arboles», parche 17)
 const aF = { lat: null, lng: null, acc: null, n: null, foto: null };
 const PICK_ARB = { sheet: "#sheetReport", done: (c) => { aF.lat = c.lat; aF.lng = c.lng; aF.acc = null; paintArb(); } };
-function abrirArbolForm() { resetArbForm(); setTab("arb"); openSheet("#sheetReport"); aGps(); }
+function abrirArbolForm() { resetArbForm(); setTab("arb"); openSheet("#sheetReport"); }
 function resetArbForm() {
   Object.assign(aF, { lat: null, lng: null, acc: null, n: null, foto: null });
   $("#aFotoIn").value = ""; $("#aDone").hidden = true; $("#arbForm").hidden = false; $("#aErr").textContent = "";
@@ -1572,7 +1572,7 @@ function resetArbForm() {
 }
 function paintArb() {
   const f = aF.lat != null ? barrioAt(aF.lat, aF.lng) : null;
-  $("#aLocTxt").innerHTML = aF.lat == null ? "¿Dónde está el árbol?<small>Parate cerca del árbol y usá el GPS, o marcalo en el mapa</small>"
+  $("#aLocTxt").innerHTML = aF.lat == null ? "¿Dónde está el árbol?<small>Mové el mapa hasta que el pin quede sobre el árbol.</small>"
     : `${esc(f ? nomB(f) : "Ubicación marcada")}<small>${aF.acc ? `Por GPS · precisión de ${Math.round(aF.acc)} m${aF.acc > 60 ? ". Si no es exacta, ajustala en el mapa" : ""}` : "Marcado en el mapa"}</small>`;
   $("#aLocBox").classList.toggle("ok", aF.lat != null);
   $("#aPick").textContent = aF.lat == null ? "Marcar en el mapa" : "Ajustar en el mapa";
@@ -1626,7 +1626,7 @@ $("#aSend").addEventListener("click", async () => {
   } catch (x) { err.textContent = x.message || "No se pudo guardar. Probá de nuevo."; }
   finally { b.disabled = false; paintArb(); }
 });
-$("#aOtro").addEventListener("click", () => { resetArbForm(); aGps(); });
+$("#aOtro").addEventListener("click", () => { resetArbForm(); $("#sheetReport").scrollTop = 0; });
 
 /* ---------- aviso de novedades: como mucho una vez por día en cada celular (config: AVISO_NUEVO) ---------- */
 (() => {

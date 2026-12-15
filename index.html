@@ -292,12 +292,12 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   </div>
   <div id="tabArb" hidden>
     <div id="arbForm">
-      <p class="arbint">Marcá cada árbol que veas, de a uno. Así las cuadrillas saben adónde ir primero.</p>
+      <p class="arbint"><strong>No te acerques al árbol ni a los cables.</strong> Marcalo desde un lugar seguro. Este reporte no avisa a las autoridades.</p>
       <div class="loc" id="aLocBox"><svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s-6-6.2-6-10.2a6 6 0 0 1 12 0C16 11.8 10 18 10 18z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-        <div class="t" id="aLocTxt">¿Dónde está el árbol?<small>Parate cerca del árbol y usá el GPS, o marcalo en el mapa</small></div></div>
+        <div class="t" id="aLocTxt">¿Dónde está el árbol?<small>Mové el mapa hasta que el pin quede sobre el árbol.</small></div></div>
       <div class="locbtns">
-        <button class="btn ghost" id="aGps">Usar mi GPS</button>
         <button class="btn ghost" id="aPick">Marcar en el mapa</button>
+        <button class="btn ghost" id="aGps">Usar mi GPS</button>
       </div>
       <div class="q"><span>¿Cómo está el árbol ahora?</span>
         <p class="sinc">Elegí lo que ves ahora, no lo peor que podría pasar: los urgentes van primero en la lista de las cuadrillas.</p>
@@ -310,7 +310,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
         </div>
         <p class="aconf" id="aConf" hidden></p>
       </div>
-      <div class="q"><span id="aFotoT">Foto del árbol <small style="font-weight:400;color:var(--mut)">(recomendada)</small></span>
+      <div class="q"><span id="aFotoT">Foto del árbol <small style="font-weight:400;color:var(--mut)">(opcional)</small></span>
         <label class="btn ghost fotob"><input type="file" id="aFotoIn" accept="image/*" hidden><span id="aFotoLbl">Sacar o elegir foto</span></label>
         <div id="aFotoPrev" hidden><img id="aFotoImg" alt="Vista previa de la foto"><button type="button" class="lk" id="aFotoDel">Quitar foto</button></div>
         <small class="fotoh">Que no se vean personas ni patentes. La foto se publica junto al árbol en el mapa.</small></div>

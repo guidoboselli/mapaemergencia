@@ -902,17 +902,17 @@ function arbolCells() {
   for (const m of ms) { if (!m.levantado) continue; const c = cerca(m, RE) || porZona.get(zonaDe(m.la, m.ln)); if (c) (levs.get(c) || levs.set(c, []).get(c)).push(m); else sueltos.push(m); }
   for (const c of out) {
     const tl = Date.parse(c.last), si = new Set(), le = new Set(), propios = new Set();
-    let ultLev = 0, foto = false, ultSi = tl;
+    let ultLev = 0, marcadoDespejado = false, ultSi = tl;
     for (const v of votos.get(c) || []) {
       const t = Date.parse(v.created_at); if (t <= tl) continue;
       (v.sigue ? si : le).add(v.device_id); if (v.sigue) ultSi = Math.max(ultSi, t);
       if (!v.sigue && c.devs.has(devKey(v.device_id))) propios.add(devKey(v.device_id));
-      if (!v.sigue) { ultLev = Math.max(ultLev, t); if (v.foto) { foto = true; c.desp.push(v.foto); } }
+      if (!v.sigue) { ultLev = Math.max(ultLev, t); if (v.foto) c.desp.push(v.foto); }
     }
-    for (const m of levs.get(c) || []) { const t = tsOf(m); if (t <= tl) continue; le.add(m.dev); foto = true; ultLev = Math.max(ultLev, t); if (m.foto) c.desp.push(m.foto); }
-    c.n = c.devs.size; c.sigue = si.size; c.lev = le.size; c.levFoto = foto; c.act = ultSi;   // última señal de que sigue ahí
+    for (const m of levs.get(c) || []) { const t = tsOf(m); if (t <= tl) continue; le.add(m.dev); marcadoDespejado = true; ultLev = Math.max(ultLev, t); if (m.foto) c.desp.push(m.foto); }
+    c.n = c.devs.size; c.sigue = si.size; c.lev = le.size; c.levFoto = c.desp.length > 0; c.act = ultSi;   // última señal de que sigue ahí
     // v2.5: también si todos los que lo reportaron avisan que ya no está (y nadie dijo que sigue)
-    c.levantado = (c.lev >= 2 && c.lev > c.sigue) || foto || (propios.size >= c.devs.size && c.devs.size > 0 && !c.sigue);    // 2 vecinos distintos, o 1 con foto del después (o marcado como ya despejado)
+    c.levantado = (c.lev >= 2 && c.lev > c.sigue) || marcadoDespejado || c.levFoto || (propios.size >= c.devs.size && c.devs.size > 0 && !c.sigue);    // 2 vecinos distintos, o 1 con foto del después (o marcado como ya despejado)
     c.levReciente = c.levantado && Date.now() - ultLev < 24 * 3600e3; c.ultLev = ultLev;
     c.conf = !c.levantado && (c.n >= 2 || (c.n >= 1 && c.sigue >= 1) || c.fotos.length > 0);   // 2 vecinos, reporte + «sigue ahí», o reporte con foto
   }
@@ -920,7 +920,7 @@ function arbolCells() {
   for (const m of sueltos) {
     const bf = barrioAt(m.la, m.ln), t = tsOf(m), k = zonaDe(m.la, m.ln);
     out.push({ k, ks: new Set([k]), exacto: true, lat: m.la, lng: m.ln, devs: new Set([m.dev]), n: 0, lv: [0, 0, 0, 0, 0], max: 1, grave: 0, fotos: [], fotoT: {}, desp: m.foto ? [m.foto] : [],
-      last: m.created_at, act: t, barrio_id: bf ? bf.properties.id : m.barrio_id, sigue: 0, lev: 1, levFoto: true, levantado: true, sinReporte: true, levReciente: Date.now() - t < 24 * 3600e3, ultLev: t, conf: false, mio: m.dev === yo });
+      last: m.created_at, act: t, barrio_id: bf ? bf.properties.id : m.barrio_id, sigue: 0, lev: 1, levFoto: !!m.foto, levantado: true, sinReporte: true, levReciente: Date.now() - t < 24 * 3600e3, ultLev: t, conf: false, mio: m.dev === yo });
   }
   ARB_MEMO = { v: ARB_VER, t: Date.now(), out };
   return out;
@@ -995,12 +995,12 @@ function renderArboles() {
     const img = (u, t) => `<figure><a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="${t}" loading="lazy"></a><figcaption>${t}</figcaption></figure>`;
     const antes = c.fotos.map(fotoUrl).filter(Boolean).slice(-1)[0], despues = c.desp.map(fotoUrl).filter(Boolean).slice(-1)[0];
     const ad = antes || despues ? `<div class="ad">${antes ? img(antes, "Antes") : ""}${despues ? img(despues, "Después") : ""}</div>` : "";
-    const quien = c.sinReporte ? "Registrado como despejado por un vecino o una cuadrilla." : c.levFoto ? "Confirmado con foto del lugar despejado." : `${c.lev} vecinos confirmaron que ya no está.`;
+    const quien = c.sinReporte ? "Registrado como despejado por un vecino o una cuadrilla." : despues ? "Confirmado con foto del lugar despejado." : c.lev === 1 ? "Despeje informado." : `${c.lev} vecinos confirmaron que ya no está.`;
     ARB_MK[c.k] = L.marker([c.lat, c.lng], { zIndexOffset: c.levantado ? -100 : c.max * 100, icon: L.divIcon({ className: "", html: c.levantado
         ? `<div class="arb-m lev">${TREE_SVG}<i class="chk">✓</i></div>`
         : `<div class="arb-m${c.conf ? "" : " nc"}" style="border-color:${ARB_COL[c.max]}">${TREE_SVG}${c.max === 4 ? `<i class="bolt">${BOLT_SVG}</i>` : ""}${c.n > 1 ? `<b>${c.n}</b>` : ""}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] }) })
       .bindPopup(c.levantado
-        ? `<div class="pp"><h3 style="color:#1f9d55">✓ Árbol despejado</h3><div class="m">${f ? esc(nomB(f)) : "Gran Asunción"} · ${ago(new Date(c.ultLev).toISOString())}</div><div>${quien}</div>${ad}${c.levFoto ? "" : votos}${yv || c.sinReporte ? "" : `<div class="arbv"><button data-av="1" data-z="${esc(c.k)}">Sigue ahí</button></div>`}</div>`
+        ? `<div class="pp"><h3 style="color:#1f9d55">✓ Árbol despejado</h3><div class="m">${f ? esc(nomB(f)) : "Gran Asunción"} · ${ago(new Date(c.ultLev).toISOString())}</div><div>${quien}</div>${ad}${despues ? "" : votos}${yv || c.sinReporte ? "" : `<div class="arbv"><button data-av="1" data-z="${esc(c.k)}">Sigue ahí</button></div>`}</div>`
         : `<div class="pp"><h3>Árbol caído · <span style="color:${ARB_COL[c.max]}">${esc(ARB[c.max].toLowerCase())}</span></h3><div class="m">${f ? esc(nomB(f)) : "Gran Asunción"} · ${c.act > Date.parse(c.last) ? "último «sigue ahí»" : "último reporte"} ${ago(new Date(c.act).toISOString())}</div>
         <div>Reportado por ${c.n} vecino${c.n > 1 ? "s" : ""}: ${esc(det)}.</div>${votos}${botones}
         <button class="desp" data-desp="${esc(c.k)}">📷 Ya lo despejamos · foto del después</button>

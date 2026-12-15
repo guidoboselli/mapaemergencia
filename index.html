@@ -210,7 +210,7 @@ button{cursor:pointer}
 .loc .t small{display:block;color:var(--mut);font-size:13px}
 .locbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
 .q{margin:16px 0 0}
-.q>span{display:block;font-weight:650;margin-bottom:7px}
+.q>span,.q>label{display:block;font-weight:650;margin-bottom:7px}
 .yn{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .yn button,.opsel button{min-height:50px;border-radius:12px;border:2px solid var(--line);background:var(--bg);font-weight:600;font-size:16px}
 .y3{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -265,17 +265,17 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
       <button class="btn ghost" id="gpsBtn">Usar mi GPS</button>
       <button class="btn ghost" id="pickBtn">Marcar en el mapa</button>
     </div>
-    <div class="q"><span>¿Tenés luz?</span><div class="yn" data-q="luz"><button data-v="1" aria-pressed="false">Sí, tengo</button><button data-v="0" aria-pressed="false">No tengo</button></div>
-      <div class="desde" id="desde" hidden><div class="dl2">¿Desde cuándo estás sin luz?</div><div class="opsel" id="desdeSel"></div></div></div>
-    <div class="q"><span>¿Tenés agua?</span><div class="yn" data-q="agua"><button data-v="1" aria-pressed="false">Sí, tengo</button><button data-v="0" aria-pressed="false">No tengo</button></div></div>
-    <div class="q"><span>¿Cómo está tu señal de celular?</span><div class="yn y3" data-q="nivel"><button data-v="2" aria-pressed="false">Buena</button><button data-v="1" aria-pressed="false">Va y viene</button><button data-v="0" aria-pressed="false">Sin señal</button></div>
+    <div class="q"><span id="pregunta-luz">¿Tenés luz?</span><div role="group" aria-labelledby="pregunta-luz" class="yn" data-q="luz"><button data-v="1" aria-pressed="false">Sí, tengo</button><button data-v="0" aria-pressed="false">No tengo</button></div>
+      <div class="desde" id="desde" hidden><div class="dl2" id="pregunta-desde">¿Desde cuándo estás sin luz?</div><div class="opsel" id="desdeSel" role="group" aria-labelledby="pregunta-desde"></div></div></div>
+    <div class="q"><span id="pregunta-agua">¿Tenés agua?</span><div role="group" aria-labelledby="pregunta-agua" class="yn" data-q="agua"><button data-v="1" aria-pressed="false">Sí, tengo</button><button data-v="0" aria-pressed="false">No tengo</button></div></div>
+    <div class="q"><span id="pregunta-nivel">¿Cómo está tu señal de celular?</span><div role="group" aria-labelledby="pregunta-nivel" class="yn y3" data-q="nivel"><button data-v="2" aria-pressed="false">Buena</button><button data-v="1" aria-pressed="false">Va y viene</button><button data-v="0" aria-pressed="false">Sin señal</button></div>
       <div style="font-size:14px;color:var(--mut);margin:10px 0 0">Tu operadora:</div><div class="opsel" id="opsel" role="group" aria-label="Operadora" style="margin-top:6px"></div></div>
     <div class="q" id="qArbol"><span>¿Hay un árbol caído en tu cuadra?</span><div class="yn arb5" data-q="arbol"><button data-v="0" aria-pressed="false" class="neu full">No hay</button><button data-v="1" aria-pressed="false" class="neu">En la vereda<small>no corta el paso</small></button><button data-v="2" aria-pressed="false" class="neu">Ocupa un carril</button><button data-v="3" aria-pressed="false" class="neu">Corta todo el paso</button><button data-v="4" aria-pressed="false" class="neu">Sobre cables</button></div>
       <div id="arbUbic" hidden><div class="dl2" style="margin-top:12px">¿Dónde está el árbol?</div><div class="opsel ub2"><button type="button" data-u="mia" aria-pressed="true">En mi cuadra</button><button type="button" data-u="otro" aria-pressed="false">En otro lugar</button></div><small class="fotoh" id="arbUbicTxt">Se ubica en tu cuadra.</small></div>
       <div id="fotoBox" hidden><label class="btn ghost fotob"><input type="file" id="fotoIn" accept="image/*" hidden><span id="fotoLbl">Agregar foto del árbol (opcional)</span></label>
         <div id="fotoPrev" hidden><img id="fotoImg" alt="Vista previa de la foto"><button type="button" class="lk" id="fotoDel">Quitar foto</button></div>
         <small class="fotoh">Que no se vean personas ni patentes. La foto se publica junto al árbol en el mapa.</small></div></div>
-    <div class="q"><span>Comentario <small style="font-weight:400;color:var(--mut)">(opcional · no se publica, lo leen solo los organizadores)</small></span>
+    <div class="q"><label for="nota">Comentario <small style="font-weight:400;color:var(--mut)">(opcional · no se publica, lo leen solo los organizadores)</small></label>
       <textarea id="nota" maxlength="140" placeholder="Ej: cable caído en la esquina, cortaron el agua a las 8…"></textarea><div class="cnt"><span id="cnt">0</span>/140</div></div>
     <div class="err" id="err" role="alert"></div>
     <button class="btn primary send" id="sendBtn">Enviar reporte</button>
@@ -582,14 +582,14 @@ a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important
   <div class="grab"></div>
   <div class="sh"><h2 id="hPunto">Cargar punto de ayuda</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
   <div id="ptForm">
-    <div class="q" style="margin-top:4px"><span>¿Qué ofrecen?</span><div class="tsel" id="ptTipos"></div></div>
-    <div class="q"><span>Nombre del lugar</span><input class="fld" id="ptNombre" maxlength="80" placeholder="Ej: Bar La Esquina, Parroquia San Roque…" autocomplete="off"></div>
+    <div class="q" style="margin-top:4px"><span id="pregunta-ptTipos">¿Qué ofrecen?</span><div role="group" aria-labelledby="pregunta-ptTipos" class="tsel" id="ptTipos"></div></div>
+    <div class="q"><label for="ptNombre">Nombre del lugar</label><input class="fld" id="ptNombre" maxlength="80" placeholder="Ej: Bar La Esquina, Parroquia San Roque…" autocomplete="off"></div>
     <div class="q"><span>Ubicación</span>
       <div class="loc" id="ptLoc"><svg width="22" height="22" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s-6-6.2-6-10.2a6 6 0 0 1 12 0C16 11.8 10 18 10 18z" fill="none" stroke="currentColor" stroke-width="2"/></svg><div class="t" id="ptLocTxt">Marcá dónde está el lugar</div></div>
       <div class="locbtns"><button class="btn ghost" id="ptGps">Estoy ahí (GPS)</button><button class="btn ghost" id="ptPick">Marcar en el mapa</button></div></div>
-    <div class="q"><span>Detalles <small style="font-weight:400;color:var(--mut)">(opcional)</small></span>
+    <div class="q"><label for="ptDetalle">Detalles <small style="font-weight:400;color:var(--mut)">(opcional)</small></label>
       <textarea id="ptDetalle" maxlength="300" placeholder="Ej: Starlink gratis, pedí la clave en caja. Abierto hasta las 22 h."></textarea></div>
-    <div class="q"><span>Contacto público <small style="font-weight:400;color:var(--mut)">(opcional, se muestra a todos)</small></span><input class="fld" id="ptContacto" maxlength="40" inputmode="tel" placeholder="Ej: 0981 123 456"></div>
+    <div class="q"><label for="ptContacto">Contacto público <small style="font-weight:400;color:var(--mut)">(opcional, se muestra a todos)</small></label><input class="fld" id="ptContacto" maxlength="40" inputmode="tel" placeholder="Ej: 0981 123 456"></div>
     <label class="chk"><input type="checkbox" id="ptResp"> <span>Soy el responsable de este lugar o tengo su permiso para publicarlo</span></label>
     <div class="err" id="ptErr" role="alert"></div>
     <button class="btn primary send" id="ptSend">Publicar punto</button>

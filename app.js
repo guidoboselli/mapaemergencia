@@ -1675,11 +1675,21 @@ function gpsPick(btn, target, okMsg) {
 }
 $("#gpsBtn").addEventListener("click", () => gpsPick($("#gpsBtn"), PICK_REPORT, "Te encontramos"));
 
+// Llevar el foco a la primera respuesta pendiente y asociar su mensaje.
+function faltaRespuesta(err, selector, texto) {
+  const control = $(selector);
+  err.textContent = texto;
+  control.setAttribute("aria-describedby", err.id);
+  control.focus();
+  control.addEventListener("blur", () => control.removeAttribute("aria-describedby"), { once: true });
+}
 $("#sendBtn").addEventListener("click", async () => {
   const err = $("#err");
-  if (form.lat == null) return (err.textContent = "Falta tu ubicación: usá el GPS o marcala en el mapa.");
-  if (form.luz == null || form.agua == null || form.nivel == null) return (err.textContent = "Respondé las tres preguntas: luz, agua y señal.");
-  if (!form.operadora) return (err.textContent = "Elegí tu operadora de celular.");
+  if (form.lat == null) return faltaRespuesta(err, "#pickBtn", "Falta tu ubicación: usá el GPS o marcala en el mapa.");
+  if (form.luz == null) return faltaRespuesta(err, '[data-q="luz"] button', "Indicá si tenés luz.");
+  if (form.agua == null) return faltaRespuesta(err, '[data-q="agua"] button', "Indicá si tenés agua.");
+  if (form.nivel == null) return faltaRespuesta(err, '[data-q="nivel"] button', "Indicá cómo está tu señal de celular.");
+  if (!form.operadora) return faltaRespuesta(err, "#opsel button", "Elegí tu operadora de celular.");
   // v2.4: los árboles se marcan en su pestaña; el reporte de la casa conserva el árbol que ya tenía, si había
   err.textContent = "";
   const b = $("#sendBtn"); b.disabled = true; b.textContent = "Enviando…";
@@ -2187,9 +2197,9 @@ $("#ptPick").addEventListener("click", () => startPick(pt.lat, pt.lng, "Mové el
 $("#ptGps").addEventListener("click", () => gpsPick($("#ptGps"), PICK_PUNTO, "Ubicación encontrada"));
 $("#ptSend").addEventListener("click", async () => {
   const err = $("#ptErr"), nombre = $("#ptNombre").value.trim();
-  if (!pt.tipos.size) return (err.textContent = "Elegí al menos una cosa que ofrecen.");
-  if (nombre.length < 2) return (err.textContent = "Escribí el nombre del lugar.");
-  if (pt.lat == null) return (err.textContent = "Marcá la ubicación del lugar.");
+  if (!pt.tipos.size) return faltaRespuesta(err, "#ptTipos button", "Elegí al menos una cosa que ofrecen.");
+  if (nombre.length < 2) return faltaRespuesta(err, "#ptNombre", "Escribí el nombre del lugar.");
+  if (pt.lat == null) return faltaRespuesta(err, "#ptPick", "Marcá la ubicación del lugar.");
   err.textContent = ""; const b = $("#ptSend"); b.disabled = true; b.textContent = "Publicando…";
   const f = barrioAt(pt.lat, pt.lng);
   try {

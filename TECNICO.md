@@ -136,3 +136,52 @@ Según `pg_stat_statements` del primer día, el 80% del tiempo de la base se iba
 ## Gran Asunción en la base
 - `barrios_geo` guarda los 221 barrios de Central con PostGIS. Un disparador (`asignar_barrio`) le pone barrio a todo reporte que llegue sin él, y la instalación ubica los reportes viejos.
 - El informe suma `ciudades` (Asunción y las 9 ciudades) y sus rankings incluyen los barrios de Central.
+
+## Último estado de luz por barrio (opcional)
+
+La capa **Barrios → Luz** puede mostrar el último estado conocido aunque los
+reportes que lo respaldan ya no entren en el filtro visible. Las cifras, los
+puntos y las exportaciones siguen usando el período elegido. Las demás capas no
+cambian. «Confirmado» se refiere a reportes coincidentes de dispositivos, no a
+una verificación por parte de la ANDE.
+
+1. En una base **de prueba**, ejecutar `sql/estado_luz.sql` después de
+   `sql/instalar.sql`. Luego ejecutar `sql/estado_luz_activar.sql` para iniciar
+   el cálculo y el trabajo de pg_cron cada dos minutos. El mapa consulta la tabla
+   al entrar en Luz y, con la pestaña visible, cada cinco minutos. Si no existe
+   la tabla, usa el semáforo anterior.
+2. El cálculo usa ventanas fijas de 2 h y el último reporte global de cada
+   dispositivo (desempate por ID). Para establecer el primer estado se piden
+   **6 coincidencias y mayoría estricta**; para confirmar otro estado o renovar
+   el actual, **3 coincidencias y mayoría estricta**, contando solo reportes
+   posteriores a la confirmación anterior. La falta de avisos y los empates no
+   borran ni cambian el estado. La frecuencia de cálculo implica que cambios
+   fugaces entre dos ejecuciones podrían no registrarse.
+3. La tabla pública solo contiene barrio, estado, cantidad de apoyos y hora del
+   último apoyo usado para confirmar. Los visitantes no escriben en ella ni
+   pueden ejecutar el cálculo. El trabajo usa el índice de fecha existente y
+   no agrega cómputo al registro de cada reporte. El primer cálculo mira las
+   últimas 2 h; no presume un estado para barrios sin evidencia.
+4. Si se quiere recuperar hasta 24 h de historial, en una tabla inicialmente
+   vacía y **antes de activar el cron**, se puede reproducir por orden temporal
+   a intervalos de dos minutos. Probar el costo en una copia antes de hacerlo
+   en producción. No reiniciar ni truncar una tabla activa para repetir esto.
+
+   ```sql
+   do $$
+   declare t timestamptz := now() - interval '24 hours';
+   begin
+     if exists (select 1 from public.estado_luz_barrio) then
+       raise exception 'La reconstrucción inicial requiere una tabla vacía';
+     end if;
+     while t < now() loop
+       perform public.estado_luz_refrescar(t);
+       t := t + interval '2 minutes';
+     end loop;
+   end $$;
+   ```
+
+5. Para retirar la función: volver primero a la versión anterior del frontend
+   o quitar **solo** el permiso de lectura sobre `estado_luz_barrio`, y
+   desprogramar `estado-luz-barrio` con pg_cron. Los reportes y sus permisos no
+   cambian. La tabla histórica puede conservarse.

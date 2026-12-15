@@ -408,6 +408,47 @@ function value(a) {
 }
 const colorFor = (v) => (v == null ? COL.nd : v >= 0.6 ? COL.bad : v >= 0.3 ? COL.mid : COL.ok);
 
+/* ---------- último estado de luz (separado de los porcentajes) ---------- */
+let estadoLuz = null, estadoLuzBusy = false;
+async function loadEstadoLuz() {
+  if (DEMO || estadoLuzBusy || view.mode !== "luz") return;
+  estadoLuzBusy = true;
+  try {
+    const { data, error } = await sb.from("estado_luz_barrio")
+      .select("barrio_id,luz,apoyos,confirmado_en").limit(1000);
+    // Antes de instalar el SQL, el mapa conserva su comportamiento anterior.
+    if (!error && Array.isArray(data)) {
+      estadoLuz = new Map(data.map((r) => [r.barrio_id, r]));
+      renderMap(false);
+    }
+  } catch (e) { console.warn("Estado de luz no disponible", e); }
+  finally { estadoLuzBusy = false; }
+}
+function aparienciaBarrio(f, a) {
+  if (view.mode !== "luz" || !estadoLuz) {
+    const v = value(a);
+    return { fillColor: colorFor(v), fillOpacity: v == null ? 0.25 : 0.68 * FRESCO[frescura(a)] };
+  }
+  const e = estadoLuz.get(f.properties.id);
+  if (!e) return { fillColor: COL.nd, fillOpacity: 0.25 };
+  const age = Date.now() - Date.parse(e.confirmado_en);
+  const tenue = age > Math.min(view.hours, 2) * 3600e3 || a.n < MIN;
+  return { fillColor: e.luz ? COL.ok : COL.bad, fillOpacity: tenue ? 0.28 : 0.68 };
+}
+function notaEstadoLuz(f) {
+  if (view.mode !== "luz" || !estadoLuz) return "";
+  const id = f.properties.id, e = estadoLuz.get(id);
+  if (!e) return '<div class="ln">Sin estado de luz confirmado por suficientes reportes.</div>';
+  const t = Date.parse(e.confirmado_en);
+  const hora = new Date(t).toLocaleString("es-PY", { timeZone: "America/Asuncion", dateStyle: "short", timeStyle: "short" });
+  const desde = Math.max(t, Date.now() - 2 * 3600e3);
+  let contrarios = 0;
+  for (const r of reports.values()) if (r.barrio_id === id && r._ts > desde && r.luz !== e.luz) contrarios++;
+  const nuevo = e.luz ? "sin luz" : "con luz";
+  return `<div class="ln"><b>Último estado conocido: ${e.luz ? "con luz" : "sin luz"}</b><br>${e.apoyos} vecinos · ${esc(hora)}</div>` +
+    (contrarios ? `<div class="ln">${contrarios} reporte${contrarios === 1 ? "" : "s"} reciente${contrarios === 1 ? "" : "s"} ${nuevo} · cambio sin confirmar</div>` : "");
+}
+
 /* ---------- mapa ---------- */
 const map = L.map("map", { zoomControl: false, preferCanvas: true, attributionControl: true }).setView([-25.31, -57.56], 12);
 const dark = matchMedia("(prefers-color-scheme: dark)").matches;
@@ -513,7 +554,7 @@ function popupHtml(f) {
   const n = detalle?.n ?? 0;
   const v = value(a);
   const EST = { general: ["Crítico", "Complicado", "Mayormente bien"], luz: ["Mayoría sin luz", "Mitad sin luz", "Mayoría con luz"], agua: ["Mayoría sin agua", "Mitad sin agua", "Mayoría con agua"], senal: ["Mala señal", "Señal irregular", "Buena señal"] }[view.mode] || ["Crítico", "Complicado", "Bien"];
-  const est = v == null ? null : v >= 0.6 ? [EST[0], COL.bad] : v >= 0.3 ? [EST[1], COL.mid] : [EST[2], COL.ok];
+  const est = (view.mode === "luz" && estadoLuz) || v == null ? null : v >= 0.6 ? [EST[0], COL.bad] : v >= 0.3 ? [EST[1], COL.mid] : [EST[2], COL.ok];
   // cifra en positivo: % con el servicio (mismo corte que el semáforo: 70% o más verde, 40% a 69% amarillo)
   const cifra = (t, ok, tot, sub) => {
     const p = tot ? ok / tot : null, c = p == null ? COL.nd : p >= 0.7 ? COL.ok : p > 0.4 ? COL.mid : COL.bad;
@@ -537,7 +578,7 @@ function popupHtml(f) {
     ${a.desdeCorte ? fila("Sin luz desde el corte", `${a.desdeCorte} vecino${a.desdeCorte > 1 ? "s" : ""}`) : ""}${a.rec ? fila("Volvió y se cortó otra vez", `${a.rec} vecino${a.rec > 1 ? "s" : ""}`) : ""}${opRows}</table>${view.mode === "general" ? `<div class="mu" style="font-size:12px;margin-top:4px">Estado general: combina luz (50%), agua (35%) y señal (15%).</div>` : ""}</details>` : "";
   const meta = `${op ? esc(op) + ": " : ""}${n ? n + " reporte" + (n > 1 ? "s" : "") + " · último " + ago(detalle.last) : "Sin reportes en " + perTxt()}${n && n < MIN ? " · pocos datos" : ""}${v != null && frescura(a) === 2 ? " · dato de hace más de 3 h" : ""}`;
   return `<div class="pp"><div class="ph"><h3>${esc(nomB(f))}</h3>${est ? `<span class="est" style="background:${est[1]}${est[1] === COL.mid ? ";color:#1b1f24" : ""}">${est[0]}</span>` : ""}</div>
-    <div class="m">${meta}</div>${cifras}${lineas}${mas}</div>`;
+    <div class="m">${meta}</div>${notaEstadoLuz(f)}${cifras}${lineas}${mas}</div>`;
 }
 // el recuadro del barrio queda abierto cuando llegan reportes nuevos: se actualiza su contenido
 // (idea y solución de @curcov, PR #1)
@@ -564,9 +605,11 @@ function frescura(a) {
 }
 function renderMap(actualizarPuntos = true) {
   const fade = typeof arbOn !== "undefined" && arbOn ? 0.35 : 1;
-  layer.setStyle((f) => view.bar
-    ? { fillColor: colorFor(value(AGG[f.properties.id])), fillOpacity: (value(AGG[f.properties.id]) == null ? 0.25 : 0.68 * FRESCO[frescura(AGG[f.properties.id])]) * fade, opacity: 1 }
-    : { fillOpacity: 0, opacity: 0.35 });
+  layer.setStyle((f) => {
+    if (!view.bar) return { fillOpacity: 0, opacity: 0.35 };
+    const estilo = aparienciaBarrio(f, AGG[f.properties.id]);
+    return { ...estilo, fillOpacity: estilo.fillOpacity * fade, opacity: 1 };
+  });
   renderLegend();
   if (view.pts && actualizarPuntos) {
     renderPuntos(current());
@@ -575,12 +618,16 @@ function renderMap(actualizarPuntos = true) {
 }
 // Leyenda: completa en pantallas anchas (compu) y compacta en celulares, donde el espacio vale más
 const LEG_ANCHA = matchMedia("(min-width: 900px)");
+function leyendaEstadoLuz() {
+  return `<b>Último estado de luz</b><div><i style="background:${COL.ok}"></i>Con luz</div><div><i style="background:${COL.bad}"></i>Sin luz</div><div><i style="background:${COL.nd}"></i>Sin confirmar</div><small>Tenue: sin confirmación reciente</small>`;
+}
 function legendFull() {
   const t = { general: "Estado general", luz: "Sin luz", agua: "Sin agua", senal: view.op ? "Problemas de señal " + view.op : "Problemas de señal" }[view.mode];
   const r = view.mode === "general"
     ? [["bad", "Crítico"], ["mid", "Complicado"], ["ok", "Mayormente bien"]]
     : [["bad", "60% o más"], ["mid", "30 a 59%"], ["ok", "Menos de 30%"]];
-  const est = view.bar || view.pts ? `<b>${esc(t)}</b>${r.map(([c, l]) => `<div><i style="background:${COL[c]}"></i>${l}</div>`).join("")}<div><i style="background:${COL.nd}"></i>Menos de ${MIN} reportes</div>${view.bar ? `<div class="frl"><span>${FRESCO.map((o) => `<i style="background:${COL.mid};opacity:${o}"></i>`).join("")}</span>Más fuerte = más reciente</div><small class="frs">Fuerte: última hora · tenue: más de 3 h</small>` : ""}` : "";
+  const persistente = view.mode === "luz" && estadoLuz && view.bar;
+  const est = persistente ? leyendaEstadoLuz() + (view.pts ? "<small>Puntos: reportes de la ventana elegida.</small>" : "") : view.bar || view.pts ? `<b>${esc(t)}</b>${r.map(([c, l]) => `<div><i style="background:${COL[c]}"></i>${l}</div>`).join("")}<div><i style="background:${COL.nd}"></i>Menos de ${MIN} reportes</div>${view.bar ? `<div class="frl"><span>${FRESCO.map((o) => `<i style="background:${COL.mid};opacity:${o}"></i>`).join("")}</span>Más fuerte = más reciente</div><small class="frs">Fuerte: última hora · tenue: más de 3 h</small>` : ""}` : "";
   const arb = typeof arbOn !== "undefined" && arbOn
     ? `<b${est ? ' style="margin-top:6px"' : ""}>Árboles caídos</b>${[[1, "Vereda o paseo central"], [2, "Ocupa un carril"], [3, "Corta el paso"], [4, "Sobre cables ⚡"]].map(([v, l]) => `<div><i class="ar" style="border-color:${ARB_COL[v]}"></i>${l}</div>`).join("")}` : "";
   return est + arb;
@@ -597,7 +644,8 @@ function renderLegend() {
     ? [["bad", "Crítico"], ["mid", "Complicado"], ["ok", "Bien"]]
     : [["bad", "60% o más"], ["mid", "30–59%"], ["ok", "&lt;30%"]];
   const it = (bg, l) => `<span><i style="background:${bg}"></i>${l}</span>`;
-  const est = view.bar || view.pts
+  const persistente = view.mode === "luz" && estadoLuz && view.bar;
+  const est = persistente ? `<div class="l1"><b>Último estado de luz</b>${it(COL.ok, "Con luz")}${it(COL.bad, "Sin luz")}${it(COL.nd, "Sin confirmar")}</div><div class="l2">Tenue: sin confirmación reciente${view.pts ? " · Puntos: ventana elegida" : ""}</div>` : view.bar || view.pts
     ? `<div class="l1">${t ? `<b>${esc(t)}</b>` : ""}${r.map(([c, l]) => it(COL[c], l)).join("")}</div>` +
       `<div class="l2">${it(COL.nd, "Pocos datos")}${view.bar ? `<span><span class="fr">${FRESCO.map((o) => `<i style="background:${COL.mid};opacity:${o}"></i>`).join("")}</span>Más fuerte = más reciente</span>` : ""}</div>`
     : "";
@@ -1328,6 +1376,7 @@ function aplicarVistaCompartida({ mode, op, hours }) {
 $("#ops").innerHTML = ['<button class="chip sm" data-op="" aria-pressed="true">Todas</button>', ...OPS.map((o) => `<button class="chip sm" data-op="${esc(o)}" aria-pressed="false">${opDot(o)}${esc(o)}</button>`)].join("");
 $$("[data-mode]").forEach((b) => b.addEventListener("click", () => {
   view.mode = b.dataset.mode;
+  loadEstadoLuz();
   if (view.mode !== "senal") view.op = "";
   reflejarFiltros();
   render(false);
@@ -2378,7 +2427,7 @@ addEventListener("hashchange", () => {
   render();
   if (l) openPopup(l.feature);
 });
-load().then(() => { if (!POLL) store.subscribe(); retryPending(); });
+load().then(() => { loadEstadoLuz(); if (!POLL) store.subscribe(); retryPending(); });
 setTimeout(() => { if (!DEMO && !lastLoad) { slowLoad = true; renderLive(); } }, 12000);
 // consulta de reportes nuevos: intervalo con variación al azar (para no pegarle todos juntos a la base)
 // y que se espacia solo, hasta 5 min, si la base responde lento o con error
@@ -2403,7 +2452,7 @@ setInterval(() => {
   const age = Date.now() - lastFull;
   if ((!live && !POLL && age > 3 * 60000) || age > 20 * 60000) { lastFull = Date.now(); load(); loadPuntos(); }
 }, 60000);
-setInterval(() => { if (document.visibilityState === "visible") loadStats(); }, 5 * 60000);
+setInterval(() => { if (document.visibilityState === "visible") { loadStats(); loadEstadoLuz(); } }, 5 * 60000);
 setInterval(() => { if (!DEMO && POLL && document.visibilityState === "visible") loadPuntos(); }, 5 * 60000);
 // árboles de 48 h: cada 3 min con la capa prendida o la lista abierta (la base arma la copia cada 2 min)
 setInterval(() => { if (document.visibilityState === "visible" && (arbOn || $("#sheetRuta").classList.contains("show"))) { loadArb48(); loadVotosArb(); } }, 60000);

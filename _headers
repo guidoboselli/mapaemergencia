@@ -8,6 +8,9 @@
   Cache-Control: public, max-age=86400
 /ciudades.js
   Cache-Control: public, max-age=86400
+# Avenidas y colectoras (OpenStreetMap) para ordenar árboles por prioridad: se baja solo al abrir la Lista.
+/calles.json
+  Cache-Control: public, max-age=86400
 /*.png
   Cache-Control: public, max-age=604800
 /favicon.svg

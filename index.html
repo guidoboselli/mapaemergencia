@@ -103,8 +103,8 @@ button{cursor:pointer}
         <button data-mode="senal" aria-pressed="false">Señal</button>
       </div>
       <select id="win" aria-label="Período">
-        <option value="0.5">30 min</option><option value="1">1 h</option><option value="2" selected>2 h</option><option value="3">3 h</option><option value="6">6 h</option>
-        <option value="12">12 h</option><option value="24">24 h</option>
+        <option value="0.5">30 min</option><option value="1">1 h</option><option value="2">2 h</option><option value="3">3 h</option><option value="6">6 h</option>
+        <option value="12" selected>12 h</option><option value="24">24 h</option>
       </select>
     </div>
     <div class="frow" id="ops"></div>
@@ -331,7 +331,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <div class="grab"></div>
   <div class="sh"><h2 id="hRuta">Lista de árboles</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
   <p class="rsub" id="rutaSub"></p>
-  <div class="ropts" id="rutaOrd" role="group" aria-label="Ordenar"><button data-ro="cerca" aria-pressed="true">Más cerca</button><button data-ro="rec" aria-pressed="false">Más recientes</button><button data-ro="urg" aria-pressed="false">Urgentes</button><button data-ro="barrio" aria-pressed="false">Barrio</button></div>
+  <div class="ropts" id="rutaOrd" role="group" aria-label="Ordenar"><button data-ro="prio" aria-pressed="true">Prioridad</button><button data-ro="cerca" aria-pressed="false">Más cerca</button><button data-ro="rec" aria-pressed="false">Más recientes</button><button data-ro="urg" aria-pressed="false">Urgentes</button><button data-ro="barrio" aria-pressed="false">Barrio</button></div>
   <div class="racc"><button class="btn primary" id="rutaGo">Abrir ruta en Google Maps</button><button class="btn ghost" id="rutaCsv">Descargar CSV</button></div>
   <ul class="rlist" id="rutaList"></ul>
 </section>
@@ -414,7 +414,7 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .arbbar select{flex:none;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:999px;padding:5px 8px;font-size:13.5px;min-height:34px;font-weight:650}
 .rsub{font-size:13.5px;color:var(--mut);margin:0 0 8px}
 .ropts{display:flex;gap:4px;background:var(--bg2);border-radius:10px;padding:3px;margin-bottom:8px}
-.ropts button{flex:1;border:0;background:none;border-radius:8px;padding:6px 2px;font-size:13.5px;min-height:34px;color:var(--ink)}
+.ropts button{flex:1;border:0;background:none;border-radius:8px;padding:6px 2px;font-size:12.5px;min-height:34px;color:var(--ink)}.ropts button[hidden]{display:none}
 .ropts button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:650}
 .racc{display:grid;grid-template-columns:1fr auto;gap:6px;margin-bottom:8px}
 .rlist{list-style:none;padding:0;margin:0}

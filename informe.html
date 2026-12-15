@@ -173,19 +173,20 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     const sinLuz = D.luz == null ? null : 100 - D.luz;
     const urg = (A.n3 || 0) + (A.n4 || 0);
     const CONF = A.confirmados != null;   // parche 9: árboles confirmados por 2 o más vecinos
-    const arbTop = CONF ? A.confirmados : A.vigentes;
+    const R24 = A.conf24 != null;   // parche 20: confirmados con actividad en las últimas 24 h (lo que hoy sigue en la calle)
+    const arbTop = R24 ? A.conf24 : CONF ? A.confirmados : A.vigentes;
     // despejados: vecinos que avisaron que levantaron el árbol de su cuadra + despejados con votos, foto del después o registrados por cuadrillas
     const despTop = (A.levantados || 0) + (A.lev_votos || 0) + (A.despejados_sin_reporte || 0);
     let h = "";
     // en positivo: cuántos ya tienen luz (hito: más de la mitad)
     const conLuz = sinLuz != null ? 100 - sinLuz : null, hL = D.ventana_h || 24;
-    h += `<p class="lead">${nf(D.vecinos)} vecinos reportaron su situación${conLuz != null ? (conLuz > 50 ? `. Más de la mitad ya tiene luz: el ${pf(conLuz, 0).replace(",0", "")} de los que reportaron en las últimas ${hL} h` : `: el ${pf(conLuz, 0).replace(",0", "")} de los que reportaron en las últimas ${hL} h ya tiene luz`) : ""}${arbTop != null ? CONF ? (despTop ? `. Ya se despejaron ${nf(despTop)} árboles y quedan confirmados en ${nf(arbTop)} puntos` : ` y hay árboles caídos confirmados en ${nf(arbTop)} puntos de la ciudad`) : ` y hay ${nf(arbTop)} árboles caídos sin levantar` : ""}.</p>`;
+    h += `<p class="lead">${nf(D.vecinos)} vecinos reportaron su situación${conLuz != null ? (conLuz > 50 ? `. Más de la mitad ya tiene luz: el ${pf(conLuz, 0).replace(",0", "")} de los que reportaron en las últimas ${hL} h` : `: el ${pf(conLuz, 0).replace(",0", "")} de los que reportaron en las últimas ${hL} h ya tiene luz`) : ""}${arbTop != null ? CONF ? (despTop ? `. Ya se despejaron ${nf(despTop)} árboles y quedan confirmados en ${nf(arbTop)} puntos${R24 ? " (vistos en las últimas 24 h)" : ""}` : ` y hay árboles caídos confirmados en ${nf(arbTop)} puntos de la ciudad`) : ` y hay ${nf(arbTop)} árboles caídos sin levantar` : ""}.</p>`;
     h += `<div class="kpis k4">
       <div class="kpi acc"><b>${nf(D.vecinos)}</b><span>vecinos reportaron</span></div>
       ${MEJORAS_TOT ? `<div class="kpi ok"><b>✓ ${nf(MEJORAS_TOT)}</b><span>mejoras reportadas</span><small class="kd">volvió la luz, el agua o la señal · de ${nf(Math.max(0, (D.reportes || 0) - (D.vecinos || 0)))} actualizaciones</small></div>`
         : `<div class="kpi"><b>${nf(Math.max(0, (D.reportes || 0) - (D.vecinos || 0)))}</b><span>actualizaciones</span>${CAMBIOS_TOT != null ? `<small class="kd">${nf(CAMBIOS_TOT)} con cambio de estado</small>` : ""}</div>`}
       ${conLuz != null ? `<div class="kpi${conLuz > 50 ? " ok" : ""}"><b>${pf(conLuz, 1)}</b><span>con luz</span><small class="kd">de los que reportaron en las últimas ${hL} h</small></div>` : `<div class="kpi bad"><b>${pf(sinLuz, 1)}</b><span>sin luz</span></div>`}
-      ${despTop ? `<div class="kpi ok"><b>✓ ${nf(despTop)}</b><span>árboles despejados</span><small class="kd">${nf(arbTop)} confirmados todavía sin levantar</small></div>`
+      ${despTop ? `<div class="kpi ok"><b>✓ ${nf(despTop)}</b><span>árboles despejados</span><small class="kd">${nf(arbTop)} confirmados ${R24 ? "en las últimas 24 h" : "todavía sin levantar"}</small></div>`
         : `<div class="kpi"><b>${nf(arbTop)}</b><span>${CONF ? "árboles caídos confirmados" : "árboles caídos"}</span></div>`}</div>`;
     // recuperación (parche 16)
     const RC = D.stats && D.stats.recup;
@@ -265,10 +266,11 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     if (CONF) {
       // primero lo resuelto: vecinos que avisaron que levantaron el árbol + despejados con votos, foto del después o registrados por cuadrillas
       const desp = (A.levantados || 0) + (A.lev_votos || 0) + (A.despejados_sin_reporte || 0);
-      h += `<h2>Árboles caídos</h2><div class="kpis">${desp ? `<div class="kpi ok" style="grid-column:1/-1"><b>✓ ${nf(desp)}</b><span>árboles ya despejados según vecinos y cuadrillas</span></div>` : ""}<div class="kpi acc"><b>${nf(A.confirmados)}</b><span>puntos con árbol todavía confirmado (2 vecinos, un «sigue ahí» o una foto)</span></div><div class="kpi bad"><b>${nf(A.conf_urg)}</b><span>de ellos urgentes (sobre cables o cortan el paso)</span></div></div>`;
+      h += `<h2>Árboles caídos</h2><div class="kpis">${desp ? `<div class="kpi ok" style="grid-column:1/-1"><b>✓ ${nf(desp)}</b><span>árboles ya despejados según vecinos y cuadrillas</span></div>` : ""}<div class="kpi acc"><b>${nf(R24 ? A.conf24 : A.confirmados)}</b><span>puntos con árbol confirmado${R24 ? " y reportado o con «sigue ahí» en las últimas 24 h" : " (2 vecinos, un «sigue ahí» o una foto)"}</span></div><div class="kpi bad"><b>${nf(R24 ? A.conf24_urg : A.conf_urg)}</b><span>de ellos urgentes (sobre cables o cortan el paso)</span></div></div>`;
+      if (R24) h += `<p class="sub" style="margin-top:8px">Desde el primer día se confirmaron ${nf(A.confirmados)} puntos. Muchos ya se levantaron sin que nadie avisara: por eso contamos solo los que alguien vio en las últimas 24 h.</p>`;
       h += `<p class="sub" style="margin-top:12px">${A.conf_niv ? "Puntos confirmados según su nivel más urgente:" : `Reportes vigentes sin depurar: ${nf(A.vigentes)}, en ${nf(A.cuadras)} zonas de ~100 m. Pueden incluir el mismo árbol reportado por varios vecinos o árboles ya levantados. Por nivel de urgencia:`}</p>`;
     } else h += `<h2>Árboles caídos</h2><p class="sub">${nf(A.vigentes)} reportes sin levantar en ${nf(A.cuadras)} zonas de ~100 m · <b style="color:var(--bad)">${nf(urg)} urgentes</b> (sobre cables o cortan el paso)</p>`;
-    const NV = (CONF && A.conf_niv) ? A.conf_niv : A;   // con el parche 10, las barras suman los confirmados
+    const NV = R24 && A.conf24_niv ? A.conf24_niv : (CONF && A.conf_niv) ? A.conf_niv : A;   // con el parche 10, las barras suman los confirmados
     const niveles = [["Sobre cables", NV.n4, true], ["Corta todo el paso", NV.n3, true], ["Ocupa un carril", NV.n2, false], ["En la vereda", NV.n1, false]];
     const mx = Math.max(1, ...niveles.map((x) => x[1] || 0));
     h += `<div class="tap" data-rk="arb" role="button" tabindex="0" aria-expanded="${abierto === "arb"}">`;
@@ -358,7 +360,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
       us.push({ h, p: Math.round(base * 2.2) });
     }
     return { vecinos: 12566, reportes: 15025, actualizaron: 1627, pico_hora: { h: serie[10].h, n: 5214 }, activos24: 4352, ventana_h: 12, stats: { recup: { perdieron: 29015, actualizaron: 8334, recuperaron: 2234 } }, luz: 28.1, agua: 75.5, senal: 58.9, luz_volvio: 84, recortes: 75,
-      arboles: { reportados: 1096, levantados: 5, lev_votos: 2, despejados_sin_reporte: 1, confirmados: 640, conf_urg: 410, conf_niv: { n1: 150, n2: 80, n3: 120, n4: 290 }, vigentes: 1090, cuadras: 985, n1: 396, n2: 145, n3: 163, n4: 386, fotos: 22 }, serie,
+      arboles: { reportados: 1096, levantados: 5, lev_votos: 2, despejados_sin_reporte: 1, confirmados: 640, conf_urg: 410, conf_niv: { n1: 150, n2: 80, n3: 120, n4: 290 }, conf24: 263, conf24_urg: 131, conf24_niv: { n1: 102, n2: 46, n3: 41, n4: 74 }, vigentes: 1090, cuadras: 985, n1: 396, n2: 145, n3: 163, n4: 386, fotos: 22 }, serie,
       uso: { desde: serie[0].h, personas: 18450, nuevas: 9100, volvieron: 7300, otro_dia: 2100, visitas: 41200, reportaron: 9800, ahora: 640, p24: 15200, pico: { n: 2140, t: serie[10].h.slice(0, 13) + ":40" }, serie: us },
       barrios: ids.slice(0, 40).map((id, i) => ({ id, n: 3 + (i * 7) % 60, l: 40 + (i * 13) % 60, a: (i * 11) % 50, s: (i * 17) % 70 })),
       barrios_arb: ids.slice(10, 40).map((id, i) => ({ id, v: 5 + (i * 7) % 40, u: (i * 5) % 20 })),

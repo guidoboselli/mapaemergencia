@@ -118,12 +118,17 @@ function computeCambios(rows) {
   return out;
 }
 function trackChange(prev, next) { const d = diffCambios(prev, next); if (d.length) CAMBIOS.push(...d); }
-let cambiosAt = 0, cambiosBusy = false;
+let cambiosAt = 0, consultaCambios = null;
 async function loadCambios(force) {
-  if (cambiosBusy || (!force && Date.now() - cambiosAt < 5 * 60000)) return;
-  cambiosBusy = true;
-  try { CAMBIOS = (await store.loadCambios()) || []; cambiosAt = Date.now(); renderList(); } catch (e) { console.error(e); }
-  finally { cambiosBusy = false; }
+  if (consultaCambios) return consultaCambios;
+  if (!force && Date.now() - cambiosAt < 5 * 60000) return CAMBIOS;
+  consultaCambios = store.loadCambios().then(rows => {
+    if (!Array.isArray(rows)) throw new Error("No llegaron los cambios.");
+    CAMBIOS = rows; cambiosAt = Date.now(); renderList();
+    return rows;
+  }).catch(e => { console.error(e); return null; })
+    .finally(() => { consultaCambios = null; });
+  return consultaCambios;
 }
 
 const Demo = {
@@ -303,8 +308,15 @@ const Supa = {
       cambiosRapidos = false;
     }
     const since = new Date(Date.now() - 24 * 3600e3).toISOString();
-    const { data, error } = await sb.from("cambios").select("created_at,barrio_id,servicio,cambio").gte("created_at", since).order("created_at", { ascending: false }).limit(20000);
-    if (error) throw error; return data;
+    const out = [];
+    for (let from = 0; from < 20000; from += 1000) {
+      const { data, error } = await sb.from("cambios").select("created_at,barrio_id,servicio,cambio")
+        .gte("created_at", since).order("created_at", { ascending: false }).order("barrio_id").order("servicio").order("cambio").range(from, from + 999);
+      if (error) throw error;
+      out.push(...data);
+      if (data.length < 1000) return out;
+    }
+    throw new Error("No se pudo verificar el total de cambios.");
   }
 };
 const store = DEMO ? Demo : Supa;
@@ -2311,8 +2323,19 @@ $("#open").addEventListener("click", async (e) => {
         ultimo_reporte: localIso(c.last), google_maps: `https://maps.google.com/?q=${c.lat},${c.lng}`, fotos: c.fotos.map(fotoUrl).filter(Boolean).join(" ") }));
       save(`arboles-caidos-48h-${stamp()}.csv`, csv(toTable(rows)), "text/csv;charset=utf-8");
     } else if (k === "cambios-csv") {
+      b.disabled = true;
+      let cambios;
+      try { cambios = await loadCambios(true); }
+      finally { b.disabled = false; }
+      if (!cambios) { msg.textContent = "No se pudieron consultar los cambios. Volvé a intentar la descarga."; return; }
+      const ahora = Date.now();
+      const recientes = cambios.filter(c => {
+        const t = Date.parse(c.created_at);
+        return t >= ahora - 24 * 3600e3 && t <= ahora;
+      });
+      if (!recientes.length) { msg.textContent = "No hay cambios registrados en las últimas 24 horas."; return; }
       const lbl = { volvio: "volvió", se_corto: "se cortó", mejoro: "mejoró", empeoro: "empeoró" };
-      const rows = [...CAMBIOS].sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).map((c) => ({ fecha_hora: localIso(c.created_at), barrio_codigo: c.barrio_id || "",
+      const rows = recientes.sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).map((c) => ({ fecha_hora: localIso(c.created_at), barrio_codigo: c.barrio_id || "",
         barrio: BY_ID[c.barrio_id] ? nomB(BY_ID[c.barrio_id]) : "Fuera de las ciudades del mapa", servicio: c.servicio === "senal" ? "señal" : c.servicio, cambio: lbl[c.cambio] || c.cambio }));
       save(`semaforo-cambios-24h-${stamp()}.csv`, csv(toTable(rows)), "text/csv;charset=utf-8");
     } else if (k.startsWith("puntos")) {

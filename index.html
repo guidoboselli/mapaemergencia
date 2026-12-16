@@ -167,6 +167,7 @@ button{cursor:pointer}
 @media(max-width:380px){.dock .btn svg{display:none}}
 .btn.ghost{background:var(--bg2);color:var(--ink);border:1px solid var(--line);flex:1}
 .btn:disabled{opacity:.45;cursor:not-allowed}
+.btn[hidden]{display:none}
 .btn svg{flex:none}
 .scrim{position:fixed;inset:0;z-index:1100;background:#0006;opacity:0;pointer-events:none;transition:opacity .2s}
 .scrim.show{opacity:1;pointer-events:auto}
@@ -465,6 +466,10 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .rk button{width:100%;background:none;border:0;text-align:left;padding:11px 2px;display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:4px 10px;align-items:center}
 .rk .sw{width:14px;height:14px;border-radius:4px}
 .rk .nm{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#buscarMapa{display:grid;place-items:center;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;width:44px;height:44px;box-shadow:0 1px 5px #0003}
+#q{scroll-margin-top:72px}
+#rk.busqueda .nm{grid-column:2/4;white-space:normal;overflow-wrap:anywhere}
+#rk.busqueda .n{grid-column:2/4;white-space:normal}
 .rk .n{font-size:12.5px;color:var(--mut);white-space:nowrap}
 .rk .bars{grid-column:2/4;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:12px;color:var(--mut)}
 .bar{height:6px;border-radius:3px;background:var(--bg2);overflow:hidden;margin-top:3px}
@@ -482,8 +487,9 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <div class="charts" id="charts"></div>
   <div class="ciud" id="ciud"></div>
   <h3 class="lh" id="rkH">Barrios más críticos</h3>
-  <input class="search buscar" id="q" type="search" placeholder="Buscar mi barrio…" aria-label="Buscar barrio" autocomplete="off">
+  <input class="search buscar" id="q" type="search" placeholder="Buscar barrio o ciudad…" aria-label="Buscar barrio o ciudad" aria-controls="rk" autocomplete="off">
   <ul class="rk" id="rk"></ul>
+  <button type="button" class="btn ghost" id="masBarrios" aria-controls="rk" hidden>Ver más barrios</button>
   <p id="statsAll" style="margin:10px 0 4px;font-size:13px;color:var(--mut);text-align:center"></p>
   <div hidden>
     <select id="sort"><option value="crit">Más críticos</option></select><div id="colF"></div>

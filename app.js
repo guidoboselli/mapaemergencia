@@ -446,6 +446,23 @@ function wireTiles(l) {
 wireTiles(base); base.addTo(map);
 const REPO = /^https:\/\//.test(C.REPO_URL || "") ? C.REPO_URL : "";
 map.attributionControl.setPrefix("Iniciativa ciudadana · <a href=\"terminos.html\" target=\"_blank\" rel=\"noopener\">Términos</a>" + (REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""));
+const buscarMapa = L.control({ position: "topright" });
+buscarMapa.onAdd = () => {
+  const b = document.createElement("button");
+  b.id = "buscarMapa"; b.type = "button"; b.title = "Buscar barrio o ciudad";
+  b.setAttribute("aria-label", b.title); b.setAttribute("aria-controls", "sheetList");
+  b.innerHTML = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>';
+  L.DomEvent.disableClickPropagation(b);
+  b.onclick = () => {
+    if (picking) return;
+    $("#openList").click();
+    $("#q").focus({ preventScroll: true });
+    $("#q").select();
+    $("#q").scrollIntoView({ block: "start" });
+  };
+  return b;
+};
+buscarMapa.addTo(map);
 L.control.zoom({ position: "topright" }).addTo(map);
 let AGG = aggregate();
 const layer = L.geoJSON(window.BARRIOS, {
@@ -665,7 +682,7 @@ document.addEventListener("click", (e) => {
   const l = ciudLayer.getLayers().find((x) => x.feature.properties.nombre === b.dataset.ciudad);
   closeSheets(); if (l) map.fitBounds(l.getBounds(), { paddingTopLeft: [10, TOPPAD], paddingBottomRight: [10, 90] });
 });
-let verTodos = false;
+let verTodos = false, limiteBarrios = 30;
 $("#verTodos").addEventListener("click", () => { verTodos = true; renderList(true); });
 
 /* ---------- lista de barrios ---------- */
@@ -694,19 +711,23 @@ function renderRanking() {
   const band = (v) => (v >= 0.6 ? "bad" : v >= 0.3 ? "mid" : "ok");
   const withData = (id) => value(AGG[id]) != null && (!view.col || band(value(AGG[id])) === view.col);
   const q = $("#q").value.trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
-  const match = (id) => !q || nomB(BY_ID[id]).toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").includes(q);
-  const item = (id) => {
+  const nombreCompleto = f => f.properties.nombre + " · " + (f.properties.ciudad || "Asunción");
+  const match = (id) => !q || nombreCompleto(BY_ID[id]).toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").includes(q);
+  const item = (id, nomB) => {
     const a = AGG[id], v = value(a), f = BY_ID[id];
     const b = (lbl, x) => `<div style="white-space:nowrap">${lbl} ${a.n ? pct(x / a.n) : "–"}<div class="bar"><i style="width:${a.n ? (x / a.n) * 100 : 0}%"></i></div></div>`;
     return `<li><button data-id="${esc(id)}"><span class="sw" style="background:${colorFor(v)}"></span><span class="nm">${esc(nomB(f))}</span><span class="n">${a.n} rep.${a.last ? ` · ${ago(a.last)}` : ""}${ABB[id] ? ` · <span class="na" style="color:${ABB[id].graves ? COL.bad : "inherit"}">${ABB[id].cuadras} árbol${ABB[id].cuadras > 1 ? "es" : ""} conf.</span>` : ""}</span>
       ${a.n ? `<span class="bars">${b("Sin luz", a.luz0)}${b("Sin agua", a.agua0)}${b("Mala señal", a.sen0 + 0.5 * a.sen1)}</span>` : ""}</button></li>`;
   };
-  // sin búsqueda: los 5 más críticos; con búsqueda: todos los que coinciden (también los de pocos reportes)
-  const lista = q
-    ? ids.filter(match).sort((x, y) => (value(AGG[y]) ?? -1) - (value(AGG[x]) ?? -1) || nm(x).localeCompare(nm(y), "es")).slice(0, 30)
+  // La búsqueda incluye barrios sin muestra y se amplía en bloques de 30.
+  const coincidencias = q
+    ? ids.filter(match).sort((x, y) => (value(AGG[y]) ?? -1) - (value(AGG[x]) ?? -1) || nm(x).localeCompare(nm(y), "es"))
     : ids.filter(withData).sort(cmp).slice(0, 5);
-  $("#rkH").textContent = q ? "Resultados" : "Barrios más críticos";
-  $("#rk").innerHTML = lista.map(item).join("") || `<li style="padding:14px 2px;color:var(--mut)">${q ? "Ningún barrio con datos coincide." : "Todavía no hay barrios con " + MIN + " o más reportes. ¡Reportá y compartí el link!"}</li>`;
+  const lista = coincidencias.slice(0, limiteBarrios);
+  $("#rk").classList.toggle("busqueda", !!q);
+  $("#masBarrios").hidden = lista.length >= coincidencias.length;
+  $("#rkH").textContent = q ? "Resultados · " + lista.length + " de " + coincidencias.length : "Barrios más críticos";
+  $("#rk").innerHTML = lista.map(id => item(id, q ? nombreCompleto : nomB)).join("") || `<li style="padding:14px 2px;color:var(--mut)">${q ? "Ningún barrio o ciudad coincide." : "Todavía no hay barrios con " + MIN + " o más reportes. ¡Reportá y compartí el link!"}</li>`;
 }
 // gráficos de torta: estado de toda la ciudad en el período elegido
 function donut(segs) {
@@ -1352,7 +1373,12 @@ function onPickBarrio(e) {
 }
 $("#rk").addEventListener("click", onPickBarrio);
 $("#rkNd").addEventListener("click", onPickBarrio);
-$("#q").addEventListener("input", renderRanking);
+$("#q").addEventListener("input", () => { limiteBarrios = 30; renderRanking(); });
+$("#masBarrios").addEventListener("click", () => {
+  const desde = limiteBarrios;
+  limiteBarrios += 30; renderRanking();
+  $$("#rk button")[desde]?.focus();
+});
 
 let rt = null;
 function scheduleRender() { clearTimeout(rt); rt = setTimeout(render, 250); }
@@ -1425,7 +1451,9 @@ layoutObs.observe($("#top")); layoutObs.observe($("#chrome"));
 function openSheet(id) {
   closeSheets(true);
   $(id).classList.add("show"); $("#scrim").classList.add("show");
-  setTimeout(() => $(id).querySelector(".x").focus({ preventScroll: true }), 260);
+  setTimeout(() => {
+    if ($(id).classList.contains("show") && !$(id).contains(document.activeElement)) $(id).querySelector(".x").focus({ preventScroll: true });
+  }, 260);
 }
 function closeSheets(keepScrim) {
   $$(".sheet").forEach((s) => s.classList.remove("show"));

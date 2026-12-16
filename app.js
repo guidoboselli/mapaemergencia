@@ -24,7 +24,9 @@ const LVL = ["sin señal", "va y viene", "buena"];
 const CORTE = C.CORTE_INICIO ? new Date(C.CORTE_INICIO) : null;
 const DESDE = [
   { k: "corte", t: "Desde el corte general" + (C.CORTE_ETIQUETA ? " (" + C.CORTE_ETIQUETA + ")" : ""), h: () => (CORTE ? (Date.now() - CORTE) / 3.6e6 : null) },
-  { k: "recorte", t: "Volvió y se cortó otra vez" }
+  { k: "primero", t: "Primer corte, sin hora exacta" },
+  { k: "recorte", t: "Volvió y se cortó otra vez" },
+  { k: "desconocido", t: "No sé desde cuándo" }
 ];
 const hoursSince = (iso) => (Date.now() - new Date(iso).getTime()) / 3.6e6;
 const ls = {
@@ -1495,6 +1497,7 @@ function paintForm() {
 $$(".yn").forEach((g) => g.addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   const q = g.dataset.q;
+  if (q === "luz" && b.dataset.v === "1") form.desde = null;
   if (q === "arbol") form.arbol = form.arbol === +b.dataset.v ? null : +b.dataset.v; // opcional: tocar de nuevo lo desmarca
   else form[q] = q === "nivel" ? +b.dataset.v : b.dataset.v === "1";
   paintForm();
@@ -1888,7 +1891,8 @@ function quickRow(k) {
   const row = { device_id: deviceId, lat: mine.lat, lng: mine.lng, barrio_id: mine.barrio_id, luz: mine.luz, agua: mine.agua,
     senal_nivel: lvl(mine), operadora: mine.operadora, nota: null, sin_luz_desde: mine.luz ? null : mine.sin_luz_desde || null, recorte: !mine.luz && !!mine.recorte, ...(ARBOL_ON ? { arbol: mine.arbol == null ? null : mine.arbol } : {}), ...(FOTO_ON && mine.arbol > 0 && mine.foto ? { foto: mine.foto } : {}), ...(UBIC_ON && mine.arbol > 0 && mine.arbol_lat ? { arbol_lat: mine.arbol_lat, arbol_lng: mine.arbol_lng } : {}) };
   if (k === "luz1") { row.luz = true; row.sin_luz_desde = null; row.recorte = false; }
-  if (k === "luz0") { row.luz = false; row.sin_luz_desde = new Date().toISOString(); row.recorte = true; }
+  // El aviso rápido solo indica que ahora no hay luz. La hora y la recaída requieren confirmación.
+  if (k === "luz0") { row.luz = false; row.sin_luz_desde = null; row.recorte = false; }
   if (k === "arbol0" || k === "arbolNo") { row.arbol = 0; if (FOTO_ON) row.foto = null; if (UBIC_ON) { row.arbol_lat = null; row.arbol_lng = null; } }
   if (k === "agua1") row.agua = true;
   if (k === "agua0") row.agua = false;
@@ -1901,7 +1905,10 @@ async function quickSend(k) {
   const row = quickRow(k); if (!row) return "no";
   const st = await submit(row);
   renderQuick(ls.get("sb_mine", null)); updateDock();
-  const m = ls.get("sb_mine", null); if (m) { form.luz = m.luz; form.agua = m.agua; form.nivel = lvl(m); paintForm(); }
+  const m = ls.get("sb_mine", null); if (m) {
+    if (k === "luz0" || k === "luz1") form.desde = null;
+    form.luz = m.luz; form.agua = m.agua; form.nivel = lvl(m); paintForm();
+  }
   return st;
 }
 const stMsg = (st, k) => (st === "sent" ? "¡Listo! " + QLABEL[k] + "." : st === "wait" ? "Anotado. Se envía en menos de un minuto." : "Sin conexión: guardado, se envía cuando vuelva la señal.");

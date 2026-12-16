@@ -2261,8 +2261,17 @@ async function fetchAll() {
 const yn = (b) => (b == null ? "" : b ? "si" : "no");
 const localIso = (iso) => { const d = new Date(iso), p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
-// pseudónimo estable por dispositivo: permite contar reportes únicos sin exponer el id original
-const pseudo = (id) => { let h = 2166136261; for (const c of String(id)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return "r" + (h >>> 0).toString(36); };
+// Un alias por dispositivo y archivo. La tabla de equivalencias se descarta al terminar.
+function filasReportes(reportes) {
+  const alias = new Map();
+  return reportes.map(r => {
+    if (!alias.has(r.device_id)) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      alias.set(r.device_id, "r" + Array.from(bytes, b => b.toString(16).padStart(2, "0")).join(""));
+    }
+    return reportRow(r, alias.get(r.device_id));
+  });
+}
 function csv(rows) {
   const cell = (v) => { const s = v == null ? "" : String(v); return /[";\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   // punto y coma + BOM: Excel en español lo abre directo con acentos correctos
@@ -2275,11 +2284,11 @@ function save(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 const stamp = () => localIso(new Date().toISOString()).replace(/[: ]/g, "-").slice(0, 16);
-function reportRow(r) {
+function reportRow(r, reportante) {
   const f = BY_ID[r.barrio_id];
   return { fecha_hora: localIso(r.created_at), barrio_codigo: r.barrio_id || "", ciudad: f ? f.properties.ciudad || "Asunción" : "", barrio: f ? f.properties.nombre : "Fuera de las ciudades del mapa",
     lat: r.lat, lng: r.lng, luz: yn(r.luz), arbol_caido: r.arbol == null ? "" : (ARB[r.arbol] || "").toLowerCase(), foto_arbol: r.foto ? fotoUrl(r.foto) : "", situacion_luz: r.luz ? "con luz" : r.recorte ? "volvió y se cortó otra vez" : r.sin_luz_desde ? "sin luz desde el corte general" : "sin luz",
-    horas_sin_luz: r.sin_luz_desde && !r.luz ? Math.max(0, Math.round((new Date(r.created_at) - new Date(r.sin_luz_desde)) / 3.6e6)) : "", agua: yn(r.agua), senal: LVL[lvl(r)], operadora: r.operadora || "", reportante: pseudo(r.device_id) };
+    horas_sin_luz: r.sin_luz_desde && !r.luz ? Math.max(0, Math.round((new Date(r.created_at) - new Date(r.sin_luz_desde)) / 3.6e6)) : "", agua: yn(r.agua), senal: LVL[lvl(r)], operadora: r.operadora || "", reportante };
 }
 function barrioRow(f) {
   const a = AGG[f.properties.id], v = value(a), p = f.properties;
@@ -2325,7 +2334,7 @@ $("#open").addEventListener("click", async (e) => {
       else save(`semaforo-puntos-ayuda-${stamp()}.geojson`, JSON.stringify({ type: "FeatureCollection",
         features: rows.map((r) => ({ type: "Feature", properties: r, geometry: { type: "Point", coordinates: [r.lng, r.lat] } })) }), "application/geo+json");
     } else {
-      const rows = (await fetchAll()).map(reportRow);
+      const rows = filasReportes(await fetchAll());
       if (k === "reportes-csv") save(`semaforo-reportes-${stamp()}.csv`, csv(toTable(rows)), "text/csv;charset=utf-8");
       else save(`semaforo-reportes-${stamp()}.geojson`, JSON.stringify({ type: "FeatureCollection",
         features: rows.map((r) => ({ type: "Feature", properties: r, geometry: { type: "Point", coordinates: [r.lng, r.lat] } })) }), "application/geo+json");

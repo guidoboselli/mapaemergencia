@@ -12,7 +12,18 @@ const RCOLS = "device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,
 const ARB = ["No hay", "En la vereda o paseo central", "Ocupa un carril", "Corta todo el paso", "Sobre cables"];
 const ARB_COL = ["#9aa3ad", "#1f9d55", "#f0b400", "#d7263d", "#7b2cbf"];   // sobre cables: violeta (peligro eléctrico, otro tipo de trabajo que una calle cortada)
 const opDot = (o) => `<i class="od" style="background:${OPC[o] || "#888"}"></i>`;
-const DEMO = !(C.SUPABASE_URL && C.SUPABASE_ANON_KEY);
+const configurado = C.SUPABASE_URL && C.SUPABASE_ANON_KEY;
+const DEMO = !configurado && C.DEMO === true && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const falta = !configurado && !DEMO ? "la configuración"
+  : !window.L?.map ? "la biblioteca del mapa"
+  : !window.BARRIOS?.features?.length ? "los límites de los barrios"
+  : !DEMO && !window.supabase?.createClient ? "la conexión con los reportes" : null;
+if (falta) {
+  const estado = document.getElementById("estadoInicio");
+  estado.setAttribute("role", "alert");
+  estado.textContent = "No se pudo cargar " + falta + ". Revisá tu conexión y volvé a cargar la página.";
+  return;
+}
 const BBOX = { s: -25.60, n: -25.05, w: -57.85, e: -57.35 }; // Gran Asunción
 const COL = { ok: "#1f9d55", mid: "#f0b400", bad: "#d7263d", nd: "#9aa3ad" };
 const $ = (s) => document.querySelector(s);
@@ -2460,6 +2471,8 @@ if (vistaInicial) aplicarVistaCompartida(vistaInicial);
 const barrioInicial = ubicarVistaCompartida(vistaInicial?.barrio);
 zoomCls();
 render();
+const inicio = document.getElementById("inicio");
+if (inicio) inicio.hidden = true;
 if (barrioInicial) openPopup(barrioInicial.feature);
 // Un enlace en una pestaña que ya tenía abierto el mapa también restaura la vista.
 addEventListener("hashchange", () => {

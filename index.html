@@ -77,6 +77,23 @@ button{cursor:pointer}
 .filters select{flex:none;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:6px 8px;font-size:14px;min-height:40px}
 #ops{display:none;overflow-x:auto;scrollbar-width:none}#ops.show{display:flex}#ops::-webkit-scrollbar{display:none}
 </style>
+<style>
+#inicio:not([hidden]) ~ *{visibility:hidden!important}
+#inicio{position:fixed;inset:0;overflow:auto;padding:clamp(18px,6vw,48px);background:var(--bg);color:var(--ink);line-height:1.5}
+#inicio article{max-width:32rem;margin:auto}
+#inicio a{display:inline-block;padding:11px 8px;color:var(--acc)}
+</style>
+<main id="inicio">
+  <article>
+    <h1>Mapa de emergencia · Gran Asunción</h1>
+    <p id="estadoInicio" role="status">Preparando el mapa. Si tarda, revisá tu conexión o consultá el informe.</p>
+    <noscript>El mapa interactivo y el informe necesitan JavaScript. Activá JavaScript y volvé a cargar esta página.</noscript>
+    <p>Este mapa reúne avisos de vecinos. No avisa a las autoridades. En una emergencia, <a href="tel:911">llamá al 911</a>.</p>
+    <a id="reintentarInicio" href="./">Volver a cargar</a>
+    <a href="informe.html">Ver informe</a>
+    <a href="terminos.html">Términos y privacidad</a>
+  </article>
+</main>
 <header class="top" id="top">
   <div class="tl"><h1>Mapa de emergencia <span class="city">· Gran Asunción</span></h1>
   <div class="live"><span class="dot" id="liveDot"></span><span id="liveTxt">Cargando…</span></div></div>
@@ -610,5 +627,18 @@ a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="app.js"></script>
+<script>
+  if (!document.getElementById("inicio").hidden) {
+    const estado = document.getElementById("estadoInicio");
+    if (estado.getAttribute("role") === "status") {
+      estado.setAttribute("role", "alert");
+      estado.textContent = "No se pudo iniciar el mapa. Revisá tu conexión y volvé a cargar la página.";
+    }
+    document.getElementById("reintentarInicio").addEventListener("click", (e) => {
+      e.preventDefault();
+      location.reload();
+    });
+  }
+</script>
 </body>
 </html>

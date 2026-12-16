@@ -8,6 +8,7 @@ const ARBOL_ON = C.PREGUNTA_ARBOL !== false;
 const FOTO_ON = ARBOL_ON && C.FOTOS_ARBOL === true;
 const UBIC_ON = ARBOL_ON && C.UBICACION_ARBOL === true;
 const RCOLS = "device_id,lat,lng,barrio_id,luz,agua,senal,senal_nivel,operadora,sin_luz_desde,recorte," + (ARBOL_ON ? "arbol," : "") + (FOTO_ON ? "foto," : "") + (UBIC_ON ? "arbol_lat,arbol_lng," : "") + "created_at";
+const COLS = "id," + RCOLS;
 // árbol caído: 0 no hay · 1 en la vereda · 2 ocupa un carril · 3 corta todo el paso · 4 sobre cables
 const ARB = ["No hay", "En la vereda o paseo central", "Ocupa un carril", "Corta todo el paso", "Sobre cables"];
 const ARB_COL = ["#9aa3ad", "#1f9d55", "#f0b400", "#d7263d", "#7b2cbf"];   // sobre cables: violeta (peligro eléctrico, otro tipo de trabajo que una calle cortada)
@@ -175,8 +176,8 @@ const Supa = {
     // que se recalculaba entera en cada tanda. Acá se queda el último reporte de cada vecino.
     const out = [], visto = new Set();
     for (let from = 0; from < 80000; from += 1000) {
-      const { data, error } = await sb.from("reportes").select(RCOLS)
-        .gte("created_at", since).order("created_at", { ascending: false }).range(from, from + 999);
+      const { data, error } = await sb.from("reportes").select(COLS)
+        .gte("created_at", since).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, from + 999);
       if (error) throw error;
       for (const r of data) if (!visto.has(r.device_id)) { visto.add(r.device_id); out.push(r); }
       if (data.length < 1000) break;
@@ -291,9 +292,21 @@ const Supa = {
     const { data, error } = await sb.from("estadisticas").select("*").single(); if (error) throw error; return data;
   },
   async loadNuevos(sinceIso) {
-    const { data, error } = await sb.from("reportes").select(RCOLS)
-      .gt("created_at", sinceIso).order("created_at", { ascending: true }).limit(1000);
-    if (error) throw error; return data;
+    const rows = [];
+    let ultimo;
+    for (;;) {
+      let q = sb.from("reportes").select(COLS).gt("created_at", sinceIso);
+      // Desempatar con el id y conservar la precisión de la fecha que devolvió Postgres.
+      if (ultimo) q = q.or("created_at.gt." + ultimo.created_at +
+        ",and(created_at.eq." + ultimo.created_at + ",id.gt." + ultimo.id + ")");
+      const { data, error } = await q.order("created_at").order("id").limit(1000);
+      if (error) throw error;
+      rows.push(...data);
+      if (data.length < 1000) return rows;
+      const fin = data[data.length - 1];
+      if (fin.id === ultimo?.id) throw new Error("La lectura de reportes no avanzó.");
+      ultimo = fin;
+    }
   },
   async loadCambios() {
     // primero la copia guardada ; si no existe, la vista
@@ -331,20 +344,22 @@ const POLL = !DEMO && C.TIEMPO_REAL === false;
 let lastPoll = 0, loadErr = false, pollFails = 0, slowLoad = false;
 const agoShort = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? "recién" : "hace " + Math.round(s / 60) + " min"; };
 // modo liviano: trae solo lo nuevo desde el último reporte visto
-let polling = false;
+// Solo avanzar con datos remotos después de leer todas las páginas.
+let polling = false, ultimaLectura = 0;
 async function pollNuevos() {
   if (!POLL || polling || document.visibilityState !== "visible" || !lastLoad) return;
   polling = true;
   try {
-    let max = 0; for (const r of reports.values()) if (r._ts > max) max = r._ts;
-    const since = new Date((max || Date.now() - 3600e3) - 1000).toISOString();
+    const since = new Date((ultimaLectura || Date.now() - 24 * 3600e3) - 1000).toISOString();
     const rows = await store.loadNuevos(since);
     for (const r of rows) {
       const prev = reports.get(r.device_id);
-      if (prev && prev.created_at >= r.created_at) continue;
+      if (prev && (prev.created_at > r.created_at ||
+          (prev.created_at === r.created_at && (prev.id == null || prev.id >= r.id)))) continue;
       if (STATS) { STATS.reportes++; STATS.ultima_hora++; }
       trackChange(prev, r); upsert(r);
     }
+    if (rows.length) ultimaLectura = Math.max(ultimaLectura, Date.parse(rows[rows.length - 1].created_at));
     lastPoll = Date.now(); loadErr = false; pollFails = 0;
     if (rows.length) scheduleRender(); else renderLive();
   } catch (e) { console.error(e); pollFails++; if (pollFails >= 2) loadErr = true; renderLive(); }
@@ -2245,7 +2260,6 @@ const shareUrl = C.SITIO_URL || (location.protocol.startsWith("http") ? location
 $("#waBtn").href = "https://wa.me/?text=" + encodeURIComponent((C.TEXTO_COMPARTIR || "") + " " + shareUrl);
 
 /* ---------- datos abiertos: descargas ---------- */
-const COLS = "id," + RCOLS;
 async function fetchAll() {
   if (DEMO) return Demo.all();
   const out = [];
@@ -2409,6 +2423,7 @@ async function load() {
     const rows = await store.load();
     if (!DEMO) reports.clear();
     rows.forEach(upsert);
+    if (!DEMO) ultimaLectura = rows.length ? rows[0]._ts : 0;
     lastLoad = Date.now(); loadErr = false;
     render();
   } catch (e) {

@@ -1838,12 +1838,25 @@ const fotoDB = (() => {
     del: () => op("readwrite", (st) => st.delete("pend")).catch(() => null)
   };
 })();
-async function subirFoto(blob) {
+// El aviso puede fallar después de subir la foto. Mientras siga seleccionada,
+// reutilizar la misma carga sin guardar otra copia ni persistir la ruta.
+const cargasFoto = new WeakMap();
+function subirFoto(blob) {
+  const carga = cargasFoto.get(blob);
+  if (carga) return carga;
+  const nueva = cargarFoto(blob).catch((error) => {
+    cargasFoto.delete(blob);
+    throw error;
+  });
+  cargasFoto.set(blob, nueva);
+  return nueva;
+}
+async function cargarFoto(blob) {
   const d = new Date(), p = (n) => String(n).padStart(2, "0");
   const id = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).toLowerCase();
   const path = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}/${id}.jpg`;
   if (DEMO) { DEMO_FOTOS[path] = URL.createObjectURL(blob); return path; }
-  const { error } = await sb.storage.from("arboles").upload(path, blob, { contentType: "image/jpeg", upsert: false, cacheControl: "31536000" });
+  const { error } = await sb.storage.from("arboles").upload(path, blob, { contentType: "image/jpeg", upsert: false, cacheControl: "3600" });
   if (error) throw error;
   return path;
 }

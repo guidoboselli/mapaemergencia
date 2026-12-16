@@ -1151,7 +1151,8 @@ const CALLE_TXT = { 3: "Avenida", 2: "Calle principal", 1: "Colectora", 0: "Call
 function prioridad(c) {
   if (c.max === 4) return 1;
   const t = tipoCalle(c.lat, c.lng) ?? 0;
-  return (t === 3 ? [9, 2, 1, 1] : t >= 1 ? [9, 3, 2, 1] : [9, 4, 3, 2])[c.max] || 4;
+  // Reservar el 1 para cables también en el CSV. Mantener el orden relativo del resto.
+  return (t === 3 ? [null, 3, 2, 2] : t >= 1 ? [null, 4, 3, 2] : [null, 5, 4, 3])[c.max] || 5;
 }
 const fmtDist = (d) => (d < 1000 ? Math.round(d / 10) * 10 + " m" : (d / 1000).toFixed(d < 10000 ? 1 : 0).replace(".", ",") + " km");
 function openRuta() {
@@ -1179,6 +1180,7 @@ function renderRuta() {
   $$("#rutaOrd [data-ro]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.ro === RUTA_ORD || (b.dataset.ro === "cerca" && RUTA_ORD === "prio" && !CALLES)));
   const bp = $('#rutaOrd [data-ro="prio"]'); if (bp) bp.hidden = callesEstado === "no";
   $("#rutaSub").textContent = `${fmt(it.length)} árboles · ${filtroTxt()} · últimas ${AF.h} h. Distancias desde ${RUTA_POS ? "tu ubicación" : "el centro del mapa"}.${AF.niv.size || AF.foto || AF.lev ? "" : " Para ver solo los urgentes, elegí «Corta el paso» o «Cables» arriba del mapa."}`;
+  if (RUTA_ORD === "prio" && CALLES && !AF.lev) $("#rutaSub").textContent += " Primero los árboles sobre cables. Después se consideran el tipo de calle y cuánto bloquean.";
   const go = $("#rutaGo"); go.disabled = !it.length; go.hidden = AF.lev;
   go.textContent = `Ruta en Google Maps · ${Math.min(10, it.length) === 1 ? "1 parada" : `${Math.min(10, it.length)} paradas`}`;
   $("#rutaList").innerHTML = it.slice(0, MAX).map(({ c, d, b }) => {

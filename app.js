@@ -1471,7 +1471,7 @@ function paintForm() {
   $$(".yn").forEach((g) => g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", form[g.dataset.q] != null && +b.dataset.v === +form[g.dataset.q])));
   $$("#opsel button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.o === form.operadora));
   $("#desde").hidden = form.luz !== false;
-  const fb = $("#fotoBox"); if (fb) fb.hidden = !(form.arbol > 0);
+  const fb = $("#fotoBox"); if (fb) { fb.hidden = !(form.arbol > 0); if (fb.hidden) clearFoto(); }
   const ub = $("#arbUbic");
   if (ub) {
     ub.hidden = !(form.arbol > 0);
@@ -1567,7 +1567,7 @@ const PICK_ARB = { sheet: "#sheetReport", done: (c) => { aF.lat = c.lat; aF.lng 
 function abrirArbolForm() { resetArbForm(); setTab("arb"); openSheet("#sheetReport"); aGps(); }
 function resetArbForm() {
   Object.assign(aF, { lat: null, lng: null, acc: null, n: null, foto: null });
-  $("#aFotoIn").value = ""; $("#aDone").hidden = true; $("#arbForm").hidden = false; $("#aErr").textContent = "";
+  fotoArbol.quitar(); $("#aDone").hidden = true; $("#arbForm").hidden = false; $("#aErr").textContent = "";
   paintArb();
 }
 function paintArb() {
@@ -1582,7 +1582,6 @@ function paintArb() {
     : aF.n === 0 ? "Si podés, sacá una foto del lugar ya despejado: así queda registrado el trabajo." : "";
   cf.hidden = !msg; cf.textContent = msg;
   $("#aFotoT").firstChild.textContent = aF.n === 0 ? "Foto del lugar despejado " : "Foto del árbol ";
-  $("#aFotoPrev").hidden = !aF.foto; $("#aFotoLbl").textContent = aF.foto ? "Cambiar foto" : "Sacar o elegir foto";
   $("#aSend").textContent = aF.n === 0 ? "Registrar como despejado" : "Marcar árbol";
 }
 function aGps() {
@@ -1599,19 +1598,12 @@ function aGps() {
 $("#aGps").addEventListener("click", aGps);
 $("#aPick").addEventListener("click", () => { const c = map.getCenter(); startPick(aF.lat != null ? aF.lat : c.lat, aF.lat != null ? aF.lng : c.lng, "Mové el mapa hasta que el pin quede sobre el árbol y confirmá.", PICK_ARB); });
 $("#aEst").addEventListener("click", (e) => { const b = e.target.closest("[data-n]"); if (!b) return; aF.n = +b.dataset.n; $("#aErr").textContent = ""; paintArb(); });
-$("#aFotoIn").addEventListener("change", async (e) => {
-  const f = e.target.files && e.target.files[0]; if (!f) return;
-  $("#aFotoLbl").textContent = "Preparando foto…";
-  try { aF.foto = await comprimirFoto(f); $("#aFotoImg").src = URL.createObjectURL(aF.foto); }
-  catch (er) { console.error(er); aF.foto = null; $("#aErr").textContent = "No se pudo leer esa foto. Probá con otra."; }
-  paintArb();
-});
-$("#aFotoDel").addEventListener("click", () => { aF.foto = null; $("#aFotoIn").value = ""; paintArb(); });
+const fotoArbol = prepararFoto("aFoto", aF, $("#aSend"), "Sacar o elegir foto");
 $("#aSend").addEventListener("click", async () => {
   const err = $("#aErr"), b = $("#aSend");
   if (aF.lat == null) return (err.textContent = "Marcá dónde está el árbol (GPS o en el mapa).");
   if (aF.n == null) return (err.textContent = "Elegí cómo está el árbol.");
-  err.textContent = ""; b.disabled = true;
+  err.textContent = ""; b.disabled = true; fotoArbol.bloquear(true);
   try {
     let foto = null;
     if (aF.foto) { b.textContent = "Subiendo foto…"; try { foto = await subirFoto(aF.foto); } catch (x) { console.error(x); throw new Error("No se pudo subir la foto. Probá de nuevo, o quitala y enviá sin foto."); } }
@@ -1620,11 +1612,11 @@ $("#aSend").addEventListener("click", async () => {
     MIS_ARB.push(arbDeMarca(row)); ARB_VER++;
     const hoy = new Date().toDateString(), h = ls.get("sb_arb_hoy", {}), k = h.d === hoy ? h.n + 1 : 1; ls.set("sb_arb_hoy", { d: hoy, n: k });
     if (!arbOn) setArb(true); else arbRefresh();
-    $("#arbForm").hidden = true; $("#aDone").hidden = false;
+    fotoArbol.quitar(); $("#arbForm").hidden = true; $("#aDone").hidden = false;
     $("#aDoneH").textContent = aF.n === 0 ? "Registrado como despejado" : "Árbol marcado";
     $("#aDoneP").textContent = `Ya se ve en el mapa. Hoy marcaste ${k} ${k === 1 ? "árbol" : "árboles"} desde este celular.` + (aF.n === 0 ? " Gracias por el trabajo." : "");
   } catch (x) { err.textContent = x.message || "No se pudo guardar. Probá de nuevo."; }
-  finally { b.disabled = false; paintArb(); }
+  finally { fotoArbol.bloquear(false); b.disabled = false; paintArb(); }
 });
 $("#aOtro").addEventListener("click", () => { resetArbForm(); aGps(); });
 
@@ -1682,7 +1674,7 @@ $("#sendBtn").addEventListener("click", async () => {
   if (!form.operadora) return (err.textContent = "Elegí tu operadora de celular.");
   // v2.4: los árboles se marcan en su pestaña; el reporte de la casa conserva el árbol que ya tenía, si había
   err.textContent = "";
-  const b = $("#sendBtn"); b.disabled = true; b.textContent = "Enviando…";
+  const b = $("#sendBtn"); fotoCasa?.bloquear(true); b.disabled = true; b.textContent = "Enviando…";
   let fotoPath = null, fotoFail = false;
   if (FOTO_ON && form.foto && form.arbol > 0) { b.textContent = "Subiendo foto…"; try { fotoPath = await subirFoto(form.foto); } catch (e) { console.error(e); fotoFail = true; } }
   const row = {
@@ -1707,7 +1699,7 @@ $("#sendBtn").addEventListener("click", async () => {
       : fotoGuardada ? " La foto también quedó guardada y se sube junto con el reporte." : " La foto no se pudo guardar en el teléfono; el reporte sí.";
   } catch (e) {
     err.textContent = e.message || "No se pudo enviar.";
-  } finally { b.disabled = false; b.textContent = "Enviar reporte"; }
+  } finally { fotoCasa?.bloquear(false); b.disabled = false; b.textContent = "Enviar reporte"; }
 });
 // Envío con cola: respeta 1 reporte por minuto y guarda si no hay señal. Devuelve "sent" | "wait" | "offline".
 const GAP = 62000;
@@ -1821,10 +1813,15 @@ function showDone(st) {
 async function comprimirFoto(file) {
   let src;
   try { src = await createImageBitmap(file, { imageOrientation: "from-image" }); }
-  catch (e) { src = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = URL.createObjectURL(file); }); }
+  catch (e) {
+    const url = URL.createObjectURL(file);
+    try { src = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; }); }
+    finally { URL.revokeObjectURL(url); }
+  }
   const w0 = src.width, h0 = src.height, k = Math.min(1, 1280 / Math.max(w0, h0));
   const cv = document.createElement("canvas"); cv.width = Math.round(w0 * k); cv.height = Math.round(h0 * k);
-  cv.getContext("2d").drawImage(src, 0, 0, cv.width, cv.height);
+  try { cv.getContext("2d").drawImage(src, 0, 0, cv.width, cv.height); }
+  finally { src.close?.(); }
   // volver a dibujar en un canvas borra los datos ocultos de la cámara (GPS, modelo)
   return await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.72));
 }
@@ -1847,22 +1844,48 @@ async function subirFoto(blob) {
   if (error) throw error;
   return path;
 }
-function clearFoto() {
-  form.foto = null; const i = $("#fotoIn"); if (i) i.value = "";
-  const pv = $("#fotoPrev"); if (pv) pv.hidden = true; const lb = $("#fotoLbl"); if (lb) lb.textContent = "Agregar foto del árbol (opcional)";
-}
-if (FOTO_ON) {
-  $("#fotoIn").addEventListener("change", async (e) => {
-    const f = e.target.files && e.target.files[0]; if (!f) return;
-    $("#fotoLbl").textContent = "Preparando foto…";
+function prepararFoto(prefijo, datos, enviar, texto) {
+  const entrada = $("#" + prefijo + "In"), etiqueta = $("#" + prefijo + "Lbl");
+  const vista = $("#" + prefijo + "Prev"), img = $("#" + prefijo + "Img"), borrar = $("#" + prefijo + "Del");
+  let version = 0, url = null, bloqueado = false;
+  function quitar() {
+    version++;
+    if (url) URL.revokeObjectURL(url);
+    url = null; datos.foto = null; entrada.value = "";
+    img.removeAttribute("src"); img.hidden = true; vista.hidden = true;
+    etiqueta.textContent = texto; borrar.textContent = "Quitar foto";
+    enviar.disabled = bloqueado;
+  }
+  function bloquear(valor) {
+    bloqueado = valor;
+    entrada.disabled = borrar.disabled = valor;
+  }
+  etiqueta.setAttribute("role", "status");
+  borrar.addEventListener("click", quitar);
+  entrada.addEventListener("change", async () => {
+    const f = entrada.files?.[0]; if (!f || bloqueado) return;
+    quitar();
+    const actual = version;
+    enviar.disabled = true; vista.hidden = false;
+    etiqueta.textContent = "Preparando foto…";
     try {
-      form.foto = await comprimirFoto(f);
-      $("#fotoImg").src = URL.createObjectURL(form.foto); $("#fotoPrev").hidden = false;
-      $("#fotoLbl").textContent = "Cambiar foto";
-    } catch (er) { console.error(er); clearFoto(); $("#err").textContent = "No se pudo leer esa foto. Probá con otra."; }
+      const foto = await comprimirFoto(f);
+      if (actual !== version) return;
+      if (!foto) throw new Error("Imagen vacía");
+      url = URL.createObjectURL(foto);
+      datos.foto = foto; img.src = url; img.hidden = false;
+      etiqueta.textContent = "Cambiar foto"; enviar.disabled = false;
+    } catch (e) {
+      if (actual !== version) return;
+      etiqueta.textContent = "No se pudo preparar la foto. Elegí otra.";
+      borrar.textContent = "Continuar sin foto";
+    }
   });
-  $("#fotoDel").addEventListener("click", clearFoto);
-} else { const fb = document.getElementById("fotoBox"); if (fb) fb.remove(); }
+  return { quitar, bloquear };
+}
+const fotoCasa = FOTO_ON ? prepararFoto("foto", form, $("#sendBtn"), "Agregar foto del árbol (opcional)") : null;
+function clearFoto() { fotoCasa?.quitar(); }
+if (!FOTO_ON) $("#fotoBox")?.remove();
 
 /* ---------- actualización rápida: «ya volvió» ---------- */
 function renderQuick(mine) {

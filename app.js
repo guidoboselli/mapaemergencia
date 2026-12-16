@@ -226,38 +226,51 @@ const Supa = {
     return data;
   },
   // confirmaciones de árboles: "sigue ahí" / "ya lo levantaron" (idea de @oscarnortiz, PR #6)
-  async loadVotosArb() {
-    if (votosArbOff) return [];
+  async loadVotosArb(completo = false) {
+    if (votosArbOff && !completo) return [];
     const since = new Date(Date.now() - 48 * 3600e3).toISOString();
     const out = [];
     for (let from = 0; from < 20000; from += 1000) {
       const { data, error } = await sb.from("arboles_votos").select(votosFoto ? "zona,sigue,device_id,created_at,foto" : "zona,sigue,device_id,created_at")
-        .gte("created_at", since).order("created_at", { ascending: false }).range(from, from + 999);
+        .gte("created_at", since).order("created_at", { ascending: false }).order("zona").order("device_id").order("sigue").range(from, from + 999);
       if (error) {
-        if (error.code === "42P01" || error.code === "PGRST205") { votosArbOff = true; return []; }
+        if (error.code === "42P01" || error.code === "PGRST205") { votosArbOff = true; if (completo) throw error; return []; }
         if (votosFoto && error.code === "42703") { votosFoto = false; from -= 1000; continue; }   // base sin el parche 17
         throw error;
       }
       out.push(...data);
       if (data.length < 1000) break;
     }
+    if (completo && out.length >= 20000) throw new Error("No se pudo verificar el total de votos.");
     return out;
   },
   // reportes con árbol de 48 h: copia que arma la base cada 2 min (parche 18: filas cortas; si no está, formato de la v2.4)
   async loadArbR() {
     const iso = (t) => new Date(t * 1000).toISOString();
     let { data, error } = await sb.rpc("arboles_mapa2");
-    if (!error) return (data.c || []).map(([dev, la, ln, ex, nivel, foto, t, barrio_id]) => ({ dev, la, ln, ex: !!ex, nivel, foto, created_at: iso(t), barrio_id }));
+    if (!error && !Array.isArray(data?.c)) throw new Error("Faltan los reportes con árbol.");
+    if (!error) return data.c.map(([dev, la, ln, ex, nivel, foto, t, barrio_id]) => ({ dev, la, ln, ex: !!ex, nivel, foto, created_at: iso(t), barrio_id }));
     ({ data, error } = await sb.rpc("arboles_mapa"));
     if (error) { if (error.code === "PGRST202" || error.code === "42883") arb48Off = true; throw error; }
-    return (data.r || []).map(([device_id, lat, lng, arbol_lat, arbol_lng, arbol, foto, t, barrio_id]) => arbDeReporte({ device_id, lat, lng, arbol_lat, arbol_lng, arbol, foto, created_at: iso(t), barrio_id }));
+    if (!Array.isArray(data?.r)) throw new Error("Faltan los reportes con árbol.");
+    return data.r.map(([device_id, lat, lng, arbol_lat, arbol_lng, arbol, foto, t, barrio_id]) => arbDeReporte({ device_id, lat, lng, arbol_lat, arbol_lng, arbol, foto, created_at: iso(t), barrio_id }));
   },
   // árboles marcados aparte: son pocos, se leen directo de la tabla
-  async loadArbM() {
+  async loadArbM(completo = false) {
     const since = new Date(Date.now() - 48 * 3600e3).toISOString();
-    const { data, error } = await sb.from("arboles").select("id,device_id,lat,lng,nivel,levantado,foto,created_at,barrio_id").gte("created_at", since).order("id").limit(10000);
-    if (error) { if (error.code === "42P01" || error.code === "PGRST205") return []; throw error; }
-    return data.map(arbDeMarca);
+    const marcas = [];
+    for (let from = 0; from < 10000; from += 1000) {
+      const { data, error } = await sb.from("arboles").select("id,device_id,lat,lng,nivel,levantado,foto,created_at,barrio_id")
+        .gte("created_at", since).order("id").range(from, from + 999);
+      if (error) {
+        if (!completo && (error.code === "42P01" || error.code === "PGRST205")) return [];
+        throw error;
+      }
+      marcas.push(...data.map(arbDeMarca));
+      if (data.length < 1000) return marcas;
+    }
+    if (completo) throw new Error("No se pudo verificar el total de marcas.");
+    return marcas;
   },
   async insertArbol(a) {
     let data, error;
@@ -2297,6 +2310,22 @@ $("#open").addEventListener("click", async (e) => {
   const msg = $("#dlMsg"); msg.textContent = "Preparando…";
   try {
     const k = b.dataset.dl;
+    if (k === "arboles-csv") {
+      b.disabled = true;
+      msg.textContent = "Consultando reportes, marcas y votos de las últimas 48 horas…";
+      try {
+        const anteriores = VARB.length;
+        const [r, m, votos] = await Promise.all([store.loadArbR(), store.loadArbM(true), store.loadVotosArb(true)]);
+        // Publicar el conjunto solo cuando estén las tres fuentes. Invalidar el cálculo provisional.
+        ARB48 = { r, m };
+        VARB = votos.concat(VARB.slice(anteriores));
+        ARB_VER++;
+      } catch (error) {
+        console.error(error);
+        msg.textContent = "Faltan datos de árboles de las últimas 48 horas. No se descargó el archivo. Volvé a intentarlo.";
+        return;
+      } finally { b.disabled = false; }
+    }
     if (k === "barrios-csv") {
       AGG = aggregate();
       save(`semaforo-barrios-${perShort().replace(" ", "")}-${stamp()}.csv`, csv(toTable(FEATS.map(barrioRow))), "text/csv;charset=utf-8");

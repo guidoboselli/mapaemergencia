@@ -108,9 +108,9 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
   function ranking(D, k) {
     if (k === "arb") {
       const L = (D.barrios_arb || []).filter((b) => NOMBRE[b.id]).sort((a, b) => b.u - a.u || b.v - a.v).slice(0, 10);
-      if (!L.length) return '<div class="rk">Todavía no hay árboles con barrio identificado.</div>';
-      const conf = D.arboles && D.arboles.conf_niv;
-      return `<div class="rk"><h3>${conf ? "Barrios con más árboles urgentes confirmados" : "Barrios con más reportes de árboles urgentes (sin depurar)"}</h3><ol>${L.map((b) => `<li><span>${esc(NOMBRE[b.id])}</span><span><b style="color:var(--bad)">${nf(b.u)}</b><small>urgentes de ${nf(b.v)}${conf ? " confirmados" : ""}</small></span></li>`).join("")}</ol></div>`;
+      if (!L.length) return '<div class="rk">Todavía no hay avisos de árboles con barrio identificado.</div>';
+      const conf = D.arboles && (D.arboles.conf24 != null || D.arboles.conf_niv);
+      return `<div class="rk"><h3>${conf ? "Barrios con más zonas confirmadas con árboles urgentes" + (D.arboles.conf24 != null ? " · actividad en las últimas 24 h" : "") : "Barrios con más reportes de árboles urgentes (sin depurar)"}</h3><ol>${L.map((b) => `<li><span>${esc(NOMBRE[b.id])}</span><span><b style="color:var(--bad)">${nf(b.u)}</b><small>urgentes de ${nf(b.v)} ${conf ? "zonas confirmadas" : "reportes"}</small></span></li>`).join("")}</ol></div>`;
     }
     const t = { l: "luz", a: "agua", s: "señal" }[k];
     const L = (D.barrios || []).filter((b) => NOMBRE[b.id]).sort((a, b) => b[k] - a[k] || b.n - a.n).slice(0, 10);
@@ -263,21 +263,26 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     h += chart(horas, [{ vals: get("luz"), color: "var(--acc)", fill: true }], { ymax: 100, unit: "%", aria: "Porcentaje de reportes con luz por hora" });
 
     // árboles
-    if (CONF) {
+    if (CONF || R24) {
       // primero lo resuelto: vecinos que avisaron que levantaron el árbol + despejados con votos, foto del después o registrados por cuadrillas
       const desp = (A.levantados || 0) + (A.lev_votos || 0) + (A.despejados_sin_reporte || 0);
-      h += `<h2>Árboles caídos</h2><div class="kpis">${desp ? `<div class="kpi ok" style="grid-column:1/-1"><b>✓ ${nf(desp)}</b><span>árboles ya despejados según vecinos y cuadrillas</span></div>` : ""}<div class="kpi acc"><b>${nf(R24 ? A.conf24 : A.confirmados)}</b><span>puntos con árbol confirmado${R24 ? " y reportado o con «sigue ahí» en las últimas 24 h" : " (2 vecinos, un «sigue ahí» o una foto)"}</span></div><div class="kpi bad"><b>${nf(R24 ? A.conf24_urg : A.conf_urg)}</b><span>de ellos urgentes (sobre cables o cortan el paso)</span></div></div>`;
-      if (R24) h += `<p class="sub" style="margin-top:8px">Desde el primer día se confirmaron ${nf(A.confirmados)} puntos. Muchos ya se levantaron sin que nadie avisara: por eso contamos solo los que alguien vio en las últimas 24 h.</p>`;
-      h += `<p class="sub" style="margin-top:12px">${A.conf_niv ? "Puntos confirmados según su nivel más urgente:" : `Reportes vigentes sin depurar: ${nf(A.vigentes)}, en ${nf(A.cuadras)} zonas de ~100 m. Pueden incluir el mismo árbol reportado por varios vecinos o árboles ya levantados. Por nivel de urgencia:`}</p>`;
+      h += `<h2>Árboles caídos</h2><div class="kpis">${desp ? `<div class="kpi ok" style="grid-column:1/-1"><b>✓ ${nf(desp)}</b><span>árboles ya despejados según vecinos y cuadrillas</span></div>` : ""}<div class="kpi acc"><b>${nf(R24 ? A.conf24 : A.confirmados)}</b><span>zonas con árbol confirmado${R24 ? " y actividad en las últimas 24 h" : " sin límite de tiempo"}</span></div><div class="kpi bad"><b>${nf(R24 ? A.conf24_urg : A.conf_urg)}</b><span>de ellos urgentes (sobre cables o cortan el paso)</span></div></div>`;
+      h += `<p class="sub" style="margin-top:8px">Cada punto confirmado del informe representa una zona de unos 100 m con uno o más avisos de árboles. El mapa agrupa por cercanía y permite cambiar el período. Las cifras pueden diferir.</p>`;
+      if (R24) h += `<p class="sub">Se cuentan las zonas con un reporte o un «sigue ahí» en las últimas 24 h.</p>`;
     } else h += `<h2>Árboles caídos</h2><p class="sub">${nf(A.vigentes)} reportes sin levantar en ${nf(A.cuadras)} zonas de ~100 m · <b style="color:var(--bad)">${nf(urg)} urgentes</b> (sobre cables o cortan el paso)</p>`;
-    const NV = R24 && A.conf24_niv ? A.conf24_niv : (CONF && A.conf_niv) ? A.conf_niv : A;   // con el parche 10, las barras suman los confirmados
-    const niveles = [["Sobre cables", NV.n4, true], ["Corta todo el paso", NV.n3, true], ["Ocupa un carril", NV.n2, false], ["En la vereda", NV.n1, false]];
+    // Cada desglose debe corresponder al mismo período y unidad que el total.
+    const NV = R24 ? A.conf24_niv : CONF ? A.conf_niv : A;
+    const niveles = [["Sobre cables", NV?.n4, true], ["Corta todo el paso", NV?.n3, true], ["Ocupa un carril", NV?.n2, false], ["En la vereda", NV?.n1, false]];
+    const completo = niveles.every(([, n]) => Number.isInteger(n) && n >= 0)
+      && niveles.reduce((suma, [, n]) => suma + n, 0) === arbTop;
+    if (!completo) h += `<p class="sub">Desglose por nivel de urgencia no disponible para este total.</p>`;
+    else if (CONF || R24) h += `<p class="sub">Zonas confirmadas según su nivel más urgente${R24 ? " · actividad en las últimas 24 h" : ""}</p>`;
     const mx = Math.max(1, ...niveles.map((x) => x[1] || 0));
     h += `<div class="tap" data-rk="arb" role="button" tabindex="0" aria-expanded="${abierto === "arb"}">`;
-    for (const [t, v, u] of niveles) h += `<div class="hb"><span>${t}</span><div class="bar"><i class="${u ? "u" : ""}" style="width:${((v || 0) / mx) * 78}%"></i><b>${nf(v)}</b></div></div>`;
-    h += `<p class="sub" style="margin:2px 0 0">${abierto === "arb" ? "▲ Ocultar" : "▼ Tocá para ver"} los barrios con más árboles urgentes${A.conf_niv ? " confirmados" : ""}</p></div>`;
+    if (completo) for (const [t, v, u] of niveles) h += `<div class="hb"><span>${t}</span><div class="bar"><i class="${u ? "u" : ""}" style="width:${((v || 0) / mx) * 78}%"></i><b>${nf(v)}</b></div></div>`;
+    h += `<p class="sub" style="margin:2px 0 0">${abierto === "arb" ? "▲ Ocultar" : "▼ Tocá para ver"} los barrios con más ${R24 || A.conf_niv ? "zonas confirmadas con árboles urgentes" : "reportes de árboles urgentes"}</p></div>`;
     if (abierto === "arb") h += ranking(D, "arb");
-    if (CONF && A.conf_niv) h += `<p class="sub" style="margin-top:10px">Reportes vigentes sin depurar: ${nf(A.vigentes)}, en ${nf(A.cuadras)} zonas de ~100 m. Pueden repetir el mismo árbol o incluir árboles ya levantados.</p>`;
+    if ((CONF || R24) && A.vigentes != null && A.cuadras != null) h += `<p class="sub" style="margin-top:10px">Reportes vigentes sin depurar: ${nf(A.vigentes)}, en ${nf(A.cuadras)} zonas de ~100 m. Pueden repetir el mismo árbol o incluir árboles ya levantados.</p>`;
     const levTot = (A.levantados || 0) + (A.lev_votos || 0);
     h += `<p class="sub" style="margin:14px 0 0">Los vecinos marcaron <b style="color:var(--ok)">${nf(levTot)}</b> árboles como levantados${A.lev_votos ? ` (${nf(A.lev_votos)} confirmados por 2 o más vecinos que pasaron por el lugar)` : ""}. Cualquier vecino puede confirmarlo desde el mapa, tocando el árbol.</p>`;
     if (A.fotos) h += `<p class="sub">${nf(A.fotos)} fotos de árboles subidas por vecinos.</p>`;

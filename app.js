@@ -1111,7 +1111,6 @@ function cercaMio() {
   navigator.geolocation.getCurrentPosition((p) => {
     const { latitude: la, longitude: ln, accuracy } = p.coords;
     if (la < BBOX.s || la > BBOX.n || ln < BBOX.w || ln > BBOX.e) { renderArbBar(); return avisoArb("Tu ubicación está fuera de Gran Asunción."); }
-    RUTA_POS = [la, ln];
     yoLayer.clearLayers();
     L.circle([la, ln], { radius: Math.min(accuracy, 300), color: "#2563eb", weight: 1, fillOpacity: 0.08, interactive: false }).addTo(yoLayer);
     L.circleMarker([la, ln], { radius: 8, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1, interactive: false }).addTo(yoLayer);
@@ -1122,7 +1121,35 @@ function cercaMio() {
   { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
 }
 // lista de árboles: por cercanía, urgencia o barrio, con «Cómo llegar» y ruta de varias paradas en Google Maps
-let RUTA_ORD = "prio", RUTA_POS = null;
+let RUTA_ORD = "prio", RUTA_POS = null, consultaRuta = 0;
+function origenRuta(pos, aviso = "") {
+  RUTA_POS = pos;
+  const boton = $("#rutaGps");
+  boton.disabled = false;
+  boton.textContent = pos ? "Quitar mi ubicación de la ruta" : "Usar mi GPS para la ruta";
+  $("#rutaPrivacidad").textContent = aviso + (pos
+    ? "Al abrir la ruta en Google Maps se comparten las paradas y tu ubicación de partida."
+    : "El enlace a Google Maps incluye las paradas. Si activás el GPS de la ruta, también incluye tu ubicación de partida.");
+  // Invalidar enlaces ya preparados cuando cambia el origen.
+  const grupos = $("#rutaTramos");
+  if (grupos) { grupos.replaceChildren(); grupos.hidden = true; }
+}
+$("#rutaGps").addEventListener("click", () => {
+  const solicitud = ++consultaRuta;
+  const terminar = (pos, aviso) => {
+    if (solicitud !== consultaRuta || !$("#sheetRuta").classList.contains("show")) return;
+    origenRuta(pos, aviso); renderRuta();
+  };
+  if (RUTA_POS) return terminar(null);
+  const fallo = () => terminar(null, "No se pudo usar el GPS. Las distancias se calculan desde el centro del mapa. ");
+  if (!navigator.geolocation) return fallo();
+  $("#rutaGps").disabled = true;
+  $("#rutaGps").textContent = "Buscando ubicación…";
+  try {
+    navigator.geolocation.getCurrentPosition(p => terminar([p.coords.latitude, p.coords.longitude]),
+      fallo, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+  } catch (e) { fallo(); }
+});
 // v2.5: prioridad según el tipo de calle (avenidas y colectoras de OpenStreetMap, en una grilla de 25 m que se baja
 // solo al abrir la Lista). Un árbol que ocupa un carril en una avenida va antes que uno que corta una calle de barrio.
 let CALLES = null, callesEstado = "";
@@ -1155,9 +1182,9 @@ function prioridad(c) {
 }
 const fmtDist = (d) => (d < 1000 ? Math.round(d / 10) * 10 + " m" : (d / 1000).toFixed(d < 10000 ? 1 : 0).replace(".", ",") + " km");
 function openRuta() {
+  consultaRuta++; origenRuta(null);
   openSheet("#sheetRuta"); renderRuta();
   if (!callesEstado) loadCalles().then(() => { if ($("#sheetRuta").classList.contains("show")) renderRuta(); });
-  if (navigator.geolocation) navigator.geolocation.getCurrentPosition((p) => { RUTA_POS = [p.coords.latitude, p.coords.longitude]; renderRuta(); }, () => {}, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
 }
 function rutaItems() {
   const ctr = map.getCenter(), pos = RUTA_POS || [ctr.lat, ctr.lng];

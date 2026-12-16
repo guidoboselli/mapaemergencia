@@ -1127,14 +1127,18 @@ let RUTA_ORD = "prio", RUTA_POS = null;
 // solo al abrir la Lista). Un árbol que ocupa un carril en una avenida va antes que uno que corta una calle de barrio.
 let CALLES = null, callesEstado = "";
 async function loadCalles() {
-  if (callesEstado) return;
+  if (CALLES || callesEstado === "cargando") return;
+  const reintento = callesEstado === "no";
   callesEstado = "cargando";
+  const control = new AbortController();
+  const timer = setTimeout(() => control.abort(), 12000);
   try {
-    const r = await fetch("calles.json", { cache: "force-cache" }); if (!r.ok) throw new Error(r.status);
+    const r = await fetch("calles.json", { cache: reintento ? "reload" : "force-cache", signal: control.signal }); if (!r.ok) throw new Error(r.status);
     const d = await r.json();
     d.fila = d.rows.map((t) => { const out = []; let c = 0; if (t) for (const p of t.split(";")) { const [dx, n, v] = p.split(",").map(Number); c += dx; out.push(c, c + n, v); c += n; } return out; });
     delete d.rows; CALLES = d; callesEstado = "ok";
-  } catch (e) { callesEstado = "no"; if (RUTA_ORD === "prio") RUTA_ORD = "cerca"; }
+  } catch (e) { callesEstado = "no"; }
+  finally { clearTimeout(timer); }
 }
 // 3 = avenida principal · 2 = secundaria · 1 = colectora · 0 = calle de barrio · null = fuera de la grilla
 function tipoCalle(la, ln) {
@@ -1154,18 +1158,25 @@ function prioridad(c) {
   return (t === 3 ? [9, 2, 1, 1] : t >= 1 ? [9, 3, 2, 1] : [9, 4, 3, 2])[c.max] || 4;
 }
 const fmtDist = (d) => (d < 1000 ? Math.round(d / 10) * 10 + " m" : (d / 1000).toFixed(d < 10000 ? 1 : 0).replace(".", ",") + " km");
+async function actualizarCalles() {
+  const carga = loadCalles();
+  renderRuta();
+  await carga;
+  if ($("#sheetRuta").classList.contains("show")) renderRuta();
+}
+$("#rutaReintentar").addEventListener("click", actualizarCalles);
 function openRuta() {
-  openSheet("#sheetRuta"); renderRuta();
-  if (!callesEstado) loadCalles().then(() => { if ($("#sheetRuta").classList.contains("show")) renderRuta(); });
+  openSheet("#sheetRuta");
+  if (!callesEstado) actualizarCalles(); else renderRuta();
   if (navigator.geolocation) navigator.geolocation.getCurrentPosition((p) => { RUTA_POS = [p.coords.latitude, p.coords.longitude]; renderRuta(); }, () => {}, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
 }
 function rutaItems() {
   const ctr = map.getCenter(), pos = RUTA_POS || [ctr.lat, ctr.lng];
   const it = arbFiltrar(arbolCells()).filter((c) => (AF.lev ? c.levantado : !c.levantado)).map((c) => ({ c, d: distM(pos, [c.lat, c.lng]), b: BY_ID[c.barrio_id] ? nomB(BY_ID[c.barrio_id]) : "" }));
   if (RUTA_ORD === "prio" && CALLES) { for (const x of it) x.p = prioridad(x.c); it.sort((a, b) => a.p - b.p || (b.c.conf - a.c.conf) || a.d - b.d); }
-  else if (RUTA_ORD === "cerca" || RUTA_ORD === "prio") it.sort((a, b) => a.d - b.d);
+  else if (RUTA_ORD === "cerca") it.sort((a, b) => a.d - b.d);
   else if (RUTA_ORD === "rec") it.sort((a, b) => (b.c.levantado ? b.c.ultLev : b.c.act) - (a.c.levantado ? a.c.ultLev : a.c.act));
-  else if (RUTA_ORD === "urg") it.sort((a, b) => b.c.max - a.c.max || (b.c.conf - a.c.conf) || a.d - b.d);
+  else if (RUTA_ORD === "urg" || RUTA_ORD === "prio") it.sort((a, b) => b.c.max - a.c.max || (b.c.conf - a.c.conf) || a.d - b.d);
   else it.sort((a, b) => a.b.localeCompare(b.b, "es") || b.c.max - a.c.max);
   return { it, pos };
 }
@@ -1176,11 +1187,20 @@ function filtroTxt() {
 }
 function renderRuta() {
   const { it } = rutaItems(), MAX = 150;
-  $$("#rutaOrd [data-ro]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.ro === RUTA_ORD || (b.dataset.ro === "cerca" && RUTA_ORD === "prio" && !CALLES)));
-  const bp = $('#rutaOrd [data-ro="prio"]'); if (bp) bp.hidden = callesEstado === "no";
+  $$("#rutaOrd [data-ro]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.ro === RUTA_ORD));
+  const provisional = RUTA_ORD === "prio" && !CALLES;
+  const esperando = provisional && callesEstado === "cargando";
+  const estado = $("#rutaEstado");
+  estado.hidden = !provisional;
+  estado.textContent = !provisional ? "" : esperando
+    ? "Cargando calles. Por ahora se muestra primero lo más grave."
+    : "No se pudieron cargar las calles. La lista y la ruta se ordenan por gravedad, confirmación y distancia.";
+  $("#rutaReintentar").hidden = !provisional || callesEstado !== "no";
   $("#rutaSub").textContent = `${fmt(it.length)} árboles · ${filtroTxt()} · últimas ${AF.h} h. Distancias desde ${RUTA_POS ? "tu ubicación" : "el centro del mapa"}.${AF.niv.size || AF.foto || AF.lev ? "" : " Para ver solo los urgentes, elegí «Corta el paso» o «Cables» arriba del mapa."}`;
   const go = $("#rutaGo"); go.disabled = !it.length; go.hidden = AF.lev;
   go.textContent = `Ruta en Google Maps · ${Math.min(10, it.length) === 1 ? "1 parada" : `${Math.min(10, it.length)} paradas`}`;
+  if (esperando) go.disabled = true;
+  $("#rutaCsv").disabled = esperando;
   $("#rutaList").innerHTML = it.slice(0, MAX).map(({ c, d, b }) => {
     const u = c.fotos.concat(c.desp).map(fotoUrl).filter(Boolean).slice(-1)[0];
     const t = c.levantado ? "✓ Despejado" : ARB[c.max];

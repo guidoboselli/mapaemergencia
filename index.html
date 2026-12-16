@@ -331,6 +331,8 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <div class="grab"></div>
   <div class="sh"><h2 id="hRuta">Lista de árboles</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
   <p class="rsub" id="rutaSub"></p>
+  <p class="rsub" id="rutaEstado" role="status" hidden></p>
+  <button type="button" class="btn ghost" id="rutaReintentar" hidden>Volver a cargar calles</button>
   <div class="ropts" id="rutaOrd" role="group" aria-label="Ordenar"><button data-ro="prio" aria-pressed="true">Prioridad</button><button data-ro="cerca" aria-pressed="false">Más cerca</button><button data-ro="rec" aria-pressed="false">Más recientes</button><button data-ro="urg" aria-pressed="false">Urgentes</button><button data-ro="barrio" aria-pressed="false">Barrio</button></div>
   <div class="racc"><button class="btn primary" id="rutaGo">Abrir ruta en Google Maps</button><button class="btn ghost" id="rutaCsv">Descargar CSV</button></div>
   <ul class="rlist" id="rutaList"></ul>

@@ -1428,6 +1428,7 @@ function openSheet(id) {
   setTimeout(() => $(id).querySelector(".x").focus({ preventScroll: true }), 260);
 }
 function closeSheets(keepScrim) {
+  cancelarGps();
   $$(".sheet").forEach((s) => s.classList.remove("show"));
   if (!keepScrim) $("#scrim").classList.remove("show");
 }
@@ -1552,6 +1553,7 @@ $("#pickBtn").addEventListener("click", () => startPick(form.lat, form.lng, null
 
 /* ---------- Reportar: pestañas «Mi casa» y «Árbol caído» (v2.4) ---------- */
 function setTab(t) {
+  cancelarGps();
   $$("#rtabs [data-rt]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.rt === t));
   $("#tabCasa").hidden = t !== "casa"; $("#tabArb").hidden = t !== "arb";
 }
@@ -1566,6 +1568,7 @@ const aF = { lat: null, lng: null, acc: null, n: null, foto: null };
 const PICK_ARB = { sheet: "#sheetReport", done: (c) => { aF.lat = c.lat; aF.lng = c.lng; aF.acc = null; paintArb(); } };
 function abrirArbolForm() { resetArbForm(); setTab("arb"); openSheet("#sheetReport"); aGps(); }
 function resetArbForm() {
+  cancelarGps();
   Object.assign(aF, { lat: null, lng: null, acc: null, n: null, foto: null });
   $("#aFotoIn").value = ""; $("#aDone").hidden = true; $("#arbForm").hidden = false; $("#aErr").textContent = "";
   paintArb();
@@ -1587,13 +1590,13 @@ function paintArb() {
 }
 function aGps() {
   if (!navigator.geolocation) return;
-  const b = $("#aGps"); b.textContent = "Buscando…"; b.disabled = true;
-  navigator.geolocation.getCurrentPosition((p) => {
-    b.textContent = "Usar mi GPS"; b.disabled = false;
+  const { lat, lng } = aF;
+  pedirGps($("#aGps"), (p) => {
+    if (aF.lat !== lat || aF.lng !== lng) return;
     const { latitude: la, longitude: ln, accuracy } = p.coords;
     if (la < BBOX.s || la > BBOX.n || ln < BBOX.w || ln > BBOX.e) { $("#aErr").textContent = "Tu GPS indica un lugar fuera de Gran Asunción. Marcá el árbol en el mapa."; return; }
     Object.assign(aF, { lat: la, lng: ln, acc: accuracy }); $("#aErr").textContent = ""; paintArb();
-  }, () => { b.textContent = "Usar mi GPS"; b.disabled = false; $("#aErr").textContent = "No pudimos usar el GPS. Marcá el árbol en el mapa."; },
+  }, () => { $("#aErr").textContent = "No pudimos usar el GPS. Marcá el árbol en el mapa."; },
   { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });   // siempre una posición nueva: al cazar árboles, cada uno está en otro lugar
 }
 $("#aGps").addEventListener("click", aGps);
@@ -1608,6 +1611,7 @@ $("#aFotoIn").addEventListener("change", async (e) => {
 });
 $("#aFotoDel").addEventListener("click", () => { aF.foto = null; $("#aFotoIn").value = ""; paintArb(); });
 $("#aSend").addEventListener("click", async () => {
+  cancelarGps();
   const err = $("#aErr"), b = $("#aSend");
   if (aF.lat == null) return (err.textContent = "Marcá dónde está el árbol (GPS o en el mapa).");
   if (aF.n == null) return (err.textContent = "Elegí cómo está el árbol.");
@@ -1652,30 +1656,45 @@ $("#aOtro").addEventListener("click", () => { resetArbForm(); aGps(); });
     bg.hidden = false; ls.set("sb_ult_aviso", Date.now()); NOVEDADES_VISTO = true; const p = bg.querySelector(".btn"); if (p) p.focus({ preventScroll: true }); };
   setTimeout(mostrar, 2500);
 })();
-// GPS con plan B: si falla, no da permiso o tarda, abre «marcar en el mapa» con un aviso visible
-function gpsPick(btn, target, okMsg) {
-  const label = btn.textContent;
-  let done = false;
-  const fail = (why) => {
-    if (done) return; done = true;
-    btn.disabled = false; btn.textContent = label;
-    startPick(null, null, why + " Mové el mapa hasta que el pin quede en el lugar y confirmá.", target);
+// Solo la solicitud del formulario vigente puede modificar una ubicación.
+let gpsActivo = null;
+function cancelarGps() {
+  if (!gpsActivo) return;
+  const { btn, label, timer } = gpsActivo;
+  clearTimeout(timer);
+  btn.disabled = false; btn.textContent = label;
+  gpsActivo = null;
+}
+function pedirGps(btn, exito, fallo, opciones, espera) {
+  cancelarGps();
+  const solicitud = gpsActivo = { btn, label: btn.textContent };
+  const terminar = (accion) => (dato) => {
+    if (gpsActivo !== solicitud) return;
+    cancelarGps();
+    accion(dato);
   };
-  if (!navigator.geolocation) return fail("Tu teléfono no permite usar el GPS acá.");
+  const error = terminar(fallo);
+  if (!navigator.geolocation) return error({ sinGps: true });
   btn.disabled = true; btn.textContent = "Buscando…";
-  const watchdog = setTimeout(() => fail("El GPS está tardando."), 12000);
+  if (espera) solicitud.timer = setTimeout(() => error({ demora: true }), espera);
   try {
-    navigator.geolocation.getCurrentPosition((p) => {
-      if (done) return; done = true; clearTimeout(watchdog);
-      btn.disabled = false; btn.textContent = label;
-      startPick(p.coords.latitude, p.coords.longitude, okMsg + " (±" + Math.round(p.coords.accuracy) + " m). Ajustá el pin si hace falta.", target);
-    }, (er) => { clearTimeout(watchdog); fail(er.code === 1 ? "No se pudo usar el GPS (permiso de ubicación desactivado)." : "No pudimos obtener tu ubicación."); },
-    { enableHighAccuracy: true, timeout: 11000, maximumAge: 120000 });
-  } catch (e) { clearTimeout(watchdog); fail("No se pudo usar el GPS."); }
+    navigator.geolocation.getCurrentPosition(terminar(exito), error, opciones);
+  } catch (e) { error(e); }
+}
+// GPS con plan B: si falla, no da permiso o tarda, abre el selector manual.
+function gpsPick(btn, target, okMsg) {
+  pedirGps(btn, (p) => {
+    startPick(p.coords.latitude, p.coords.longitude, okMsg + " (±" + Math.round(p.coords.accuracy) + " m). Ajustá el pin si hace falta.", target);
+  }, (er) => {
+    const why = er.sinGps ? "Tu teléfono no permite usar el GPS acá." : er.demora ? "El GPS está tardando."
+      : er.code === 1 ? "No se pudo usar el GPS (permiso de ubicación desactivado)." : "No pudimos obtener tu ubicación.";
+    startPick(null, null, why + " Mové el mapa hasta que el pin quede en el lugar y confirmá.", target);
+  }, { enableHighAccuracy: true, timeout: 11000, maximumAge: 120000 }, 12000);
 }
 $("#gpsBtn").addEventListener("click", () => gpsPick($("#gpsBtn"), PICK_REPORT, "Te encontramos"));
 
 $("#sendBtn").addEventListener("click", async () => {
+  cancelarGps();
   const err = $("#err");
   if (form.lat == null) return (err.textContent = "Falta tu ubicación: usá el GPS o marcala en el mapa.");
   if (form.luz == null || form.agua == null || form.nivel == null) return (err.textContent = "Respondé las tres preguntas: luz, agua y señal.");
@@ -2186,6 +2205,7 @@ $("#openAddPunto").addEventListener("click", () => {
 $("#ptPick").addEventListener("click", () => startPick(pt.lat, pt.lng, "Mové el mapa hasta que el pin quede sobre el lugar.", PICK_PUNTO));
 $("#ptGps").addEventListener("click", () => gpsPick($("#ptGps"), PICK_PUNTO, "Ubicación encontrada"));
 $("#ptSend").addEventListener("click", async () => {
+  cancelarGps();
   const err = $("#ptErr"), nombre = $("#ptNombre").value.trim();
   if (!pt.tipos.size) return (err.textContent = "Elegí al menos una cosa que ofrecen.");
   if (nombre.length < 2) return (err.textContent = "Escribí el nombre del lugar.");

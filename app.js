@@ -1422,14 +1422,52 @@ const layoutObs = new ResizeObserver(() => layout());
 layoutObs.observe($("#top")); layoutObs.observe($("#chrome"));
 
 /* ---------- hojas (sheets) ---------- */
+let focoAnterior = null;
+const fondoInerte = new Set();
+$$(".sheet").forEach(s => { s.inert = true; });
+function aislarDialogo(panel) {
+  if (!focoAnterior) focoAnterior = document.activeElement;
+  for (const el of document.body.children) {
+    if (el === panel || el.id === "scrim" || el.inert || !(el instanceof HTMLElement)) continue;
+    el.inert = true;
+    fondoInerte.add(el);
+  }
+}
+function liberarDialogo() {
+  for (const el of fondoInerte) el.inert = false;
+  fondoInerte.clear();
+  if (focoAnterior?.isConnected) focoAnterior.focus({ preventScroll: true });
+  focoAnterior = null;
+}
+addEventListener("keydown", (e) => {
+  if (e.key !== "Tab") return;
+  const panel = $(".sheet.show, .nvbg:not([hidden])");
+  if (!panel) return;
+  const controles = [...panel.querySelectorAll("button, a[href], input, select, textarea, [tabindex]")]
+    .filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && !el.closest("[inert]") &&
+      el.getClientRects().length && getComputedStyle(el).visibility === "visible");
+  const primero = controles[0], ultimo = controles[controles.length - 1];
+  if (!controles.includes(document.activeElement) || document.activeElement === (e.shiftKey ? primero : ultimo)) {
+    e.preventDefault();
+    (e.shiftKey ? ultimo : primero)?.focus();
+  }
+});
 function openSheet(id) {
   closeSheets(true);
-  $(id).classList.add("show"); $("#scrim").classList.add("show");
-  setTimeout(() => $(id).querySelector(".x").focus({ preventScroll: true }), 260);
+  const panel = $(id);
+  aislarDialogo(panel);
+  panel.inert = false;
+  panel.classList.add("show"); $("#scrim").classList.add("show");
+  panel.querySelector(".x").focus({ preventScroll: true });
 }
 function closeSheets(keepScrim) {
   $$(".sheet").forEach((s) => s.classList.remove("show"));
-  if (!keepScrim) $("#scrim").classList.remove("show");
+  const abierta = $(".sheet:not([inert])");
+  if (abierta) abierta.inert = true;
+  if (!keepScrim && $("#scrim").classList.contains("show")) {
+    $("#scrim").classList.remove("show");
+    liberarDialogo();
+  }
 }
 $("#scrim").addEventListener("click", () => closeSheets());
 $$("[data-close]").forEach((b) => b.addEventListener("click", () => closeSheets()));
@@ -1637,7 +1675,7 @@ $("#aOtro").addEventListener("click", () => { resetArbForm(); aGps(); });
     ${(A.puntos || []).length ? `<ul>${A.puntos.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
     <div class="bt"><button class="btn primary" data-nv="casa">Actualizar mi reporte</button>${ARBOL_ON ? `<button class="btn ghost" data-nv="marcar">Marcar un árbol caído</button>` : ""}<button class="btn ghost" data-nv="ok">Ahora no</button></div></div>`;
   document.body.appendChild(bg);
-  const cerrar = () => { bg.hidden = true; ls.set("sb_aviso_visto", { id: A.id, d: hoy }); };
+  const cerrar = () => { bg.hidden = true; liberarDialogo(); ls.set("sb_aviso_visto", { id: A.id, d: hoy }); };
   bg.addEventListener("click", (e) => {
     const b = e.target.closest("[data-nv]"); if (!b && e.target !== bg) return;
     cerrar();
@@ -1649,7 +1687,7 @@ $("#aOtro").addEventListener("click", () => { resetArbForm(); aGps(); });
   const mostrar = () => {
     if (Date.now() - (ls.get("sb_ult_aviso", 0) || 0) < 30 * 60000) return;   // ya hubo otro aviso hace poco: queda para la próxima visita
     if (picking || document.querySelector(".sheet.show")) return setTimeout(mostrar, 15000);
-    bg.hidden = false; ls.set("sb_ult_aviso", Date.now()); NOVEDADES_VISTO = true; const p = bg.querySelector(".btn"); if (p) p.focus({ preventScroll: true }); };
+    aislarDialogo(bg); bg.hidden = false; ls.set("sb_ult_aviso", Date.now()); NOVEDADES_VISTO = true; const p = bg.querySelector(".btn"); if (p) p.focus({ preventScroll: true }); };
   setTimeout(mostrar, 2500);
 })();
 // GPS con plan B: si falla, no da permiso o tarda, abre «marcar en el mapa» con un aviso visible

@@ -1420,6 +1420,12 @@ function layout() {
 addEventListener("resize", layout);
 const layoutObs = new ResizeObserver(() => layout());
 layoutObs.observe($("#top")); layoutObs.observe($("#chrome"));
+function ajustarAtribucion() {
+  const barra = $("#pinbar");
+  if (barra.offsetHeight) document.body.style.setProperty("--alto-pin", Math.ceil(innerHeight - barra.getBoundingClientRect().top + 4) + "px");
+}
+new ResizeObserver(ajustarAtribucion).observe($("#pinbar"));
+addEventListener("resize", ajustarAtribucion);
 
 /* ---------- hojas (sheets) ---------- */
 function openSheet(id) {
@@ -1512,10 +1518,12 @@ const PICK_REPORT = { sheet: "#sheetReport", done: (c) => { form.lat = c.lat; fo
 let pickTarget = PICK_REPORT;
 function startPick(lat, lng, msg, target) {
   picking = true; pickTarget = target || PICK_REPORT;
+  document.body.classList.add("eligiendo-punto");
   closeSheets();
   if (lat != null) map.setView([lat, lng], 16); else if (map.getZoom() < 14) map.setZoom(14);
   $("#pin").classList.add("show"); $("#pinbar").classList.add("show");
   $(".dock").style.display = "none";
+  ajustarAtribucion();
   $("#pinTxt").textContent = msg || "Mové el mapa hasta que el pin quede sobre tu casa.";
   updatePinTxt();
 }
@@ -1530,6 +1538,7 @@ function pinLatLng() {
 }
 function endPick() {
   picking = false;
+  document.body.classList.remove("eligiendo-punto");
   $("#pin").classList.remove("show"); $("#pinbar").classList.remove("show");
   $(".dock").style.display = "";
   openSheet(pickTarget.sheet);

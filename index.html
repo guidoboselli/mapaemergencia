@@ -95,7 +95,7 @@ button{cursor:pointer}
       <button class="capa" id="ptsBtn" aria-pressed="false">Puntos</button>
     </div>
     <div class="frow arbbar" id="arbBar" hidden role="group" aria-label="Árboles"></div>
-    <div class="frow">
+    <div class="frow medida">
       <div class="seg" role="group" aria-label="Qué medir">
         <button data-mode="general" aria-pressed="true">General</button>
         <button data-mode="luz" aria-pressed="false">Luz</button>
@@ -179,6 +179,35 @@ button{cursor:pointer}
 @media (min-width:900px){
   .sheet{left:auto;right:12px;bottom:12px;top:auto;width:400px;border-radius:16px;max-height:calc(100vh - 150px)}
   .dock{left:auto;right:12px;width:400px;background:none}
+}
+</style>
+<style>
+/* Dejar el centro libre durante la selección y la atribución sobre las acciones. */
+.eligiendo-punto #chrome .filters,.eligiendo-punto #legend,.eligiendo-punto #buscarMapa{display:none!important}
+.eligiendo-punto .leaflet-bottom{bottom:var(--alto-pin,160px)}
+.eligiendo-punto .pinbar .btn{min-width:0;padding:6px;overflow-wrap:anywhere}
+@media (orientation:landscape) and (max-height:480px) {
+  .top{padding:calc(2px + var(--safe-t)) 12px 2px}
+  .top h1{font-size:15px}
+  .top .info{min-height:40px}
+  .filters{padding:4px 8px}
+  .dock{padding:4px 8px calc(4px + var(--safe-b))}
+  .dock .btn{min-height:42px}
+  .leaflet-bottom{bottom:calc(52px + var(--safe-b))}
+  .leaflet-popup-content{max-height:40vh;overflow-y:auto}
+  .pinbar{left:5px;right:5px;bottom:calc(5px + var(--safe-b));padding:8px}
+  .pinbar.show{display:flex;align-items:center;gap:8px}
+  .pinbar p{margin:0;flex:1;font-size:14px}
+  .pinbar .row{flex:1.4}
+  .pinbar .btn{min-height:44px;font-size:14px}
+}
+@media (orientation:landscape) and (max-height:480px) and (min-width:660px) {
+  .filters{display:grid;grid-template-columns:1fr 1.12fr;gap:0 8px}
+  .filters .capas{grid-area:1/1}
+  .filters .medida{grid-area:1/2;margin:0}
+  .filters .capa{gap:3px;padding-inline:2px;font-size:13px}
+  .filters .arbbar,.filters #ops{grid-column:1/-1;min-width:0}
+  .filters .seg{min-width:0}
 }
 </style>
 <div class="envio" id="envio" role="status" hidden></div>

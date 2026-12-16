@@ -373,7 +373,7 @@ function current() {
 }
 
 /* ---------- agregación por barrio ---------- */
-function aggregate(all = current()) {
+function aggregate(all = current(), respaldoMapa = false) {
   const A = {};
   for (const f of FEATS) A[f.properties.id] = { n: 0, luz0: 0, agua0: 0, sen0: 0, sen1: 0, rec: 0, desdeCorte: 0, ops: {}, last: null };
   const sumar = (a, r) => {
@@ -392,10 +392,10 @@ function aggregate(all = current()) {
   for (const r of all) { const a = A[r.barrio_id]; if (a) sumar(a, r); }
   // v2.5 (idea de @mkipp77-lab, #26): si un barrio no llega a 3 reportes en el período, se usan las últimas 24 h,
   // pintado tenue y con la aclaración en el cartel. Así los barrios no se apagan cuando bajan los reportes.
-  if (view.hours < 24) {
-    const cut = Date.now() - view.hours * 3600e3, cut24 = Date.now() - 24 * 3600e3, R = {};
+  if (respaldoMapa && view.hours < 24) {
+    const recientes = new Set(all), cut24 = Date.now() - 24 * 3600e3, R = {};
     for (const r of reports.values()) {
-      if (r._ts < cut24 || r._ts >= cut || !A[r.barrio_id] || A[r.barrio_id].n >= MIN) continue;
+      if (r._ts < cut24 || recientes.has(r) || !A[r.barrio_id] || A[r.barrio_id].n >= MIN) continue;
       (R[r.barrio_id] || (R[r.barrio_id] = [])).push(r);
     }
     for (const id in R) {
@@ -447,7 +447,7 @@ wireTiles(base); base.addTo(map);
 const REPO = /^https:\/\//.test(C.REPO_URL || "") ? C.REPO_URL : "";
 map.attributionControl.setPrefix("Iniciativa ciudadana · <a href=\"terminos.html\" target=\"_blank\" rel=\"noopener\">Términos</a>" + (REPO ? ` · <a href="${esc(REPO)}" target="_blank" rel="noopener">Código abierto</a>` : ""));
 L.control.zoom({ position: "topright" }).addTo(map);
-let AGG = aggregate();
+let AGG = aggregate(), AGG_MAPA = AGG;
 const layer = L.geoJSON(window.BARRIOS, {
   style: () => ({ color: dark ? "#0d1014" : "#ffffff", weight: 1.2, fillColor: COL.nd, fillOpacity: 0.55 }),
   onEachFeature: (f, l) => l.on("click", (e) => openPopup(f, e.latlng))
@@ -522,7 +522,7 @@ function renderPuntos(all) {
 
 // cartel del barrio (v2.4.5): estado + tres cifras grandes en positivo; el detalle queda plegado
 function popupHtml(f) {
-  const a = AGG[f.properties.id];
+  const a = AGG_MAPA[f.properties.id];
   const op = view.mode === "senal" && view.op;            // filtro por operadora (@mkipp77-lab, #19)
   const detalle = op ? a.ops[op] : a;
   const n = detalle?.n ?? 0;
@@ -550,7 +550,7 @@ function popupHtml(f) {
   const mas = a.n ? `<details class="mas"><summary>Más detalle</summary><table>
     ${fila("Sin luz", `${a.luz0} de ${a.n}`)}${fila("Sin agua", `${a.agua0} de ${a.n}`)}${fila("Sin señal", `${a.sen0} de ${a.n}`)}${fila("Señal va y viene", `${a.sen1} de ${a.n}`)}
     ${a.desdeCorte ? fila("Sin luz desde el corte", `${a.desdeCorte} vecino${a.desdeCorte > 1 ? "s" : ""}`) : ""}${a.rec ? fila("Volvió y se cortó otra vez", `${a.rec} vecino${a.rec > 1 ? "s" : ""}`) : ""}${opRows}</table>${view.mode === "general" ? `<div class="mu" style="font-size:12px;margin-top:4px">Estado general: combina luz (50%), agua (35%) y señal (15%).</div>` : ""}</details>` : "";
-  const meta = `${op ? esc(op) + ": " : ""}${n ? n + " reporte" + (n > 1 ? "s" : "") + " · último " + ago(detalle.last) : "Sin reportes en " + perTxt()}${n && n < MIN ? " · pocos datos" : ""}${v != null && a.resp ? " · sin reportes recientes: se muestran las últimas 24 h" : v != null && frescura(a) === 2 ? " · dato de hace más de 3 h" : ""}`;
+  const meta = `${op ? esc(op) + ": " : ""}${n ? n + " reporte" + (n > 1 ? "s" : "") + " · último " + ago(detalle.last) : "Sin reportes en " + perTxt()}${n && n < MIN ? " · pocos datos" : ""}${a.resp ? " · muestra de las últimas 24 h por falta de datos suficientes en el período elegido" : v != null && frescura(a) === 2 ? " · dato de hace más de 3 h" : ""}`;
   return `<div class="pp"><div class="ph"><h3>${esc(nomB(f))}</h3>${est ? `<span class="est" style="background:${est[1]}${est[1] === COL.mid ? ";color:#1b1f24" : ""}">${est[0]}</span>` : ""}</div>
     <div class="m">${meta}</div>${cifras}${lineas}${mas}</div>`;
 }
@@ -582,7 +582,7 @@ function frescura(a) {
 function renderMap(actualizarPuntos = true) {
   const fade = typeof arbOn !== "undefined" && arbOn ? 0.35 : 1;
   layer.setStyle((f) => view.bar
-    ? { fillColor: colorFor(value(AGG[f.properties.id])), fillOpacity: (value(AGG[f.properties.id]) == null ? 0.25 : 0.68 * FRESCO[frescura(AGG[f.properties.id])]) * fade, opacity: 1 }
+    ? { fillColor: colorFor(value(AGG_MAPA[f.properties.id])), fillOpacity: (value(AGG_MAPA[f.properties.id]) == null ? 0.25 : 0.68 * FRESCO[frescura(AGG_MAPA[f.properties.id])]) * fade, opacity: 1 }
     : { fillOpacity: 0, opacity: 0.35 });
   renderLegend();
   if (view.pts && actualizarPuntos) {
@@ -672,7 +672,7 @@ $("#verTodos").addEventListener("click", () => { verTodos = true; renderList(tru
 let arbolesEnLista = {};
 function renderList(forzar, all) {
   if (!forzar && !$("#sheetList").classList.contains("show")) return;   // cerrada: se arma al abrirla
-  all = all || current();
+  if (!all) { all = current(); AGG = aggregate(all); }
   const cells = ARBOL_ON ? arbolCells(all) : [];
   arbolesEnLista = arbolPorBarrio(cells);
   renderPeriodo(); renderCharts(all); renderProgreso(cells); renderArbRes(cells); renderCiudades(all);
@@ -784,6 +784,7 @@ function renderEvo() {
 /* ---------- compartir resumen (texto para WhatsApp) ---------- */
 function resumenTexto() {
   const all = current(), n = all.length;
+  AGG = aggregate(all);
   const now = new Date(), hh = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
   const sinLuz = n ? all.filter((r) => !r.luz).length / n : 0, sinAgua = n ? all.filter((r) => !r.agua).length / n : 0;
   const crit = FEATS.map((f) => f.properties.id).filter((id) => AGG[id] && AGG[id].n >= MIN).sort((a, b) => AGG[b].crit - AGG[a].crit).slice(0, 3).map((id) => nomB(BY_ID[id]));
@@ -1359,6 +1360,8 @@ function scheduleRender() { clearTimeout(rt); rt = setTimeout(render, 250); }
 function render(actualizarArboles = true) {
   const all = current();
   AGG = aggregate(all);
+  // El respaldo de 24 h solo alimenta los colores y las fichas del mapa.
+  AGG_MAPA = view.hours < 24 ? aggregate(all, true) : AGG;
   renderMap();
   if (arbOn && actualizarArboles) renderArboles();
   renderList(false, all); renderLive();

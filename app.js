@@ -896,7 +896,13 @@ function arbolCells() {
   }
   // 3) «ya lo despejamos»: votos (con o sin foto) y árboles marcados como ya despejados
   const porZona = new Map();
-  for (const c of out) for (const k of c.ks) if (!porZona.has(k)) porZona.set(k, c);
+  // Un voto histórico solo identifica la zona. Si hay varios puntos, no elegir el primero.
+  for (const c of out) for (const k of c.ks) porZona.set(k, porZona.has(k) ? null : c);
+  for (const c of out) {
+    if (porZona.get(c.k)) continue;
+    c.ambigua = true;
+    c.k += "@" + c.lat + "," + c.lng; // clave local del marcador, nunca se envía como zona
+  }
   const votos = new Map(), levs = new Map(), sueltos = [];
   for (const v of VARB) { const c = porZona.get(v.zona); if (c) (votos.get(c) || votos.set(c, []).get(c)).push(v); }
   for (const m of ms) { if (!m.levantado) continue; const c = cerca(m, RE) || porZona.get(zonaDe(m.la, m.ln)); if (c) (levs.get(c) || levs.set(c, []).get(c)).push(m); else sueltos.push(m); }
@@ -918,13 +924,17 @@ function arbolCells() {
   }
   // despejados que nadie había reportado: se registran igual (trabajo de las cuadrillas)
   for (const m of sueltos) {
-    const bf = barrioAt(m.la, m.ln), t = tsOf(m), k = zonaDe(m.la, m.ln);
+    const bf = barrioAt(m.la, m.ln), t = tsOf(m), k = zonaDe(m.la, m.ln) + "@despeje-" + m.id;
     out.push({ k, ks: new Set([k]), exacto: true, lat: m.la, lng: m.ln, devs: new Set([m.dev]), n: 0, lv: [0, 0, 0, 0, 0], max: 1, grave: 0, fotos: [], fotoT: {}, desp: m.foto ? [m.foto] : [],
       last: m.created_at, act: t, barrio_id: bf ? bf.properties.id : m.barrio_id, sigue: 0, lev: 1, levFoto: true, levantado: true, sinReporte: true, levReciente: Date.now() - t < 24 * 3600e3, ultLev: t, conf: false, mio: m.dev === yo });
   }
   ARB_MEMO = { v: ARB_VER, t: Date.now(), out };
   return out;
 }
+function zonaVotable(z) {
+  return arbolCells().some(c => c.k === z && !c.ambigua && !c.sinReporte);
+}
+const AVISO_ZONA = "La zona cambió. Volvé a elegir el árbol en el mapa.";
 let VARB = [], votosArbBusy = false, votosArbAt = 0;
 async function loadVotosArb() {
   if (votosArbBusy || Date.now() - votosArbAt < 5 * 60000) return;
@@ -988,9 +998,10 @@ function renderArboles() {
     const det = [4, 3, 2, 1].filter((v) => c.lv[v]).map((v) => `${c.lv[v]} ${ARB[v].toLowerCase()}`).join(" · ");
     const fotos = c.fotos.slice(-3).map(fotoUrl).filter(Boolean).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="Foto del árbol caído" loading="lazy"></a>`).join("");
     const votos = c.sigue || c.lev ? `<div class="m" style="margin-top:4px">${c.sigue ? `${c.sigue} vecino${c.sigue > 1 ? "s" : ""} confirm${c.sigue > 1 ? "an" : "a"} que sigue ahí` : ""}${c.sigue && c.lev ? " · " : ""}${c.lev ? `${c.lev} dice${c.lev > 1 ? "n" : ""} que ya lo levantaron` : ""}</div>` : "";
-    const yv = yaVote[c.k] && Date.now() - yaVote[c.k] < 6 * 3600e3;
-    const botones = yv ? `<div class="m arbv-ok">Gracias, ya marcaste este árbol.</div>` : `<div class="arbv"><button data-sm="1">Sigue ahí</button><button data-av="0" data-z="${esc(c.k)}">Ya lo levantaron</button></div>
-      <div class="arbest" hidden><div class="m">¿Cómo está ahora?</div><button data-av="1" data-z="${esc(c.k)}">Igual que antes</button>${[4, 3, 2, 1].filter((v) => v !== c.max).map((v) => `<button data-an="${v}" data-z="${esc(c.k)}" data-ll="${c.lat.toFixed(5)},${c.lng.toFixed(5)}"><i style="background:${ARB_COL[v]}"></i>Ahora: ${esc(ARB[v].toLowerCase())}</button>`).join("")}</div>`;
+    const yv = c.ambigua || yaVote[c.k] && Date.now() - yaVote[c.k] < 6 * 3600e3;
+    const precisar = c.ambigua ? `<div class="m">Hay varios árboles en esta zona. Confirmá el punto antes de actualizar su estado.</div><div class="arbv"><button data-precisar="${esc(c.k)}">Marcar el punto exacto</button></div>` : "";
+    const botones = precisar || (yv ? `<div class="m arbv-ok">Gracias, ya marcaste este árbol.</div>` : `<div class="arbv"><button data-sm="1">Sigue ahí</button><button data-av="0" data-z="${esc(c.k)}">Ya lo levantaron</button></div>
+      <div class="arbest" hidden><div class="m">¿Cómo está ahora?</div><button data-av="1" data-z="${esc(c.k)}">Igual que antes</button>${[4, 3, 2, 1].filter((v) => v !== c.max).map((v) => `<button data-an="${v}" data-z="${esc(c.k)}" data-ll="${c.lat.toFixed(5)},${c.lng.toFixed(5)}"><i style="background:${ARB_COL[v]}"></i>Ahora: ${esc(ARB[v].toLowerCase())}</button>`).join("")}</div>`);
     const ir = `<a class="ir" href="https://www.google.com/maps/dir/?api=1&destination=${c.lat.toFixed(5)},${c.lng.toFixed(5)}" target="_blank" rel="noopener">Cómo llegar ↗</a>`;
     const img = (u, t) => `<figure><a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="${t}" loading="lazy"></a><figcaption>${t}</figcaption></figure>`;
     const antes = c.fotos.map(fotoUrl).filter(Boolean).slice(-1)[0], despues = c.desp.map(fotoUrl).filter(Boolean).slice(-1)[0];
@@ -1003,13 +1014,25 @@ function renderArboles() {
         ? `<div class="pp"><h3 style="color:#1f9d55">✓ Árbol despejado</h3><div class="m">${f ? esc(nomB(f)) : "Gran Asunción"} · ${ago(new Date(c.ultLev).toISOString())}</div><div>${quien}</div>${ad}${c.levFoto ? "" : votos}${yv || c.sinReporte ? "" : `<div class="arbv"><button data-av="1" data-z="${esc(c.k)}">Sigue ahí</button></div>`}</div>`
         : `<div class="pp"><h3>Árbol caído · <span style="color:${ARB_COL[c.max]}">${esc(ARB[c.max].toLowerCase())}</span></h3><div class="m">${f ? esc(nomB(f)) : "Gran Asunción"} · ${c.act > Date.parse(c.last) ? "último «sigue ahí»" : "último reporte"} ${ago(new Date(c.act).toISOString())}</div>
         <div>Reportado por ${c.n} vecino${c.n > 1 ? "s" : ""}: ${esc(det)}.</div>${votos}${botones}
-        <button class="desp" data-desp="${esc(c.k)}">📷 Ya lo despejamos · foto del después</button>
+        ${c.ambigua ? "" : `<button class="desp" data-desp="${esc(c.k)}">📷 Ya lo despejamos · foto del después</button>`}
         ${fotos ? `<div class="pfotos">${fotos}</div>` : ""}
         <div class="m" style="margin-top:6px">${c.exacto ? "Ubicación marcada por un vecino." : "Ubicación aproximada (cuadra)."} ${ir}</div></div>`, { maxWidth: 280, autoPanPaddingTopLeft: [10, TOPPAD] }).addTo(arbLayer);
+    if (c.levantado && precisar) {
+      const popup = ARB_MK[c.k].getPopup();
+      popup.setContent(popup.getContent() + precisar);
+    }
   }
   if (abierto && ARB_MK[abierto] && map.getBounds().contains(ARB_POS[abierto])) ARB_MK[abierto].openPopup();
 }
 document.addEventListener("click", async (e) => {
+  const punto = e.target.closest("[data-precisar]");
+  if (punto) {
+    const c = arbolCells().find(x => x.k === punto.dataset.precisar);
+    if (!c) return avisoArb(AVISO_ZONA);
+    map.closePopup(); resetArbForm(); setTab("arb");
+    startPick(c.lat, c.lng, "Confirmá el punto del árbol que querés actualizar.", PICK_ARB);
+    return;
+  }
   const sm = e.target.closest("[data-sm]");
   if (sm) {
     const box = sm.closest(".pp").querySelector(".arbest");
@@ -1037,6 +1060,7 @@ document.addEventListener("click", async (e) => {
   }
   const b = e.target.closest("[data-av]"); if (!b) return;
   const z = b.dataset.z, sigue = b.dataset.av === "1";
+  if (!zonaVotable(z)) return avisoArb(AVISO_ZONA);
   const caja = b.closest(".arbv") || b.closest(".arbest");
   caja.querySelectorAll("button").forEach((x) => (x.disabled = true));
   try {
@@ -1225,6 +1249,7 @@ function avisoArb(msg, ok) {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-desp]"); if (!b) return;
   if (!votosFoto) { avisoArb("Todavía no se puede subir la foto del después. Usá «Ya lo levantaron»."); return; }
+  if (!zonaVotable(b.dataset.desp)) return avisoArb(AVISO_ZONA);
   despZ = b.dataset.desp; despIn.value = ""; despIn.click();
 });
 despIn.addEventListener("change", async () => {
@@ -1232,6 +1257,7 @@ despIn.addEventListener("change", async () => {
   avisoArb("Subiendo la foto…", true);
   try {
     const path = await subirFoto(await comprimirFoto(f));
+    if (!zonaVotable(z)) return avisoArb(AVISO_ZONA);
     const row = await store.insertVotoArb({ device_id: deviceId, zona: z, sigue: false, foto: path });
     VARB.push({ ...row, device_id: deviceId }); ARB_VER++;
     map.closePopup(); arbRefresh(); renderList();
@@ -1939,7 +1965,7 @@ function arbolParaPreguntar() {
     return "espera";
   }
   // un árbol que marcaste vos, sin despejar y sin novedades tuyas en las últimas 6 h
-  return arbolCells().filter((c) => c.mio && !c.levantado && !c.sinReporte && hoursSince(c.last) >= 6)
+  return arbolCells().filter((c) => c.mio && !c.ambigua && !c.levantado && !c.sinReporte && hoursSince(c.last) >= 6)
     .sort((a, b) => b.max - a.max)[0] || null;
 }
 function nudgeCheck() {
@@ -1998,6 +2024,7 @@ $("#nudge").addEventListener("click", async (e) => {
   if (k === "arbLev" || k === "arbSigue") {   // v2.5: respuesta sobre el árbol que marcaste
     const z = $("#nudge").dataset.z, sigue = k === "arbSigue";
     try {
+      if (!zonaVotable(z)) { nudgeClose(false); return avisoArb(AVISO_ZONA); }
       const row = await store.insertVotoArb({ device_id: deviceId, zona: z, sigue });
       VARB.push({ ...row, device_id: deviceId }); ARB_VER++;
       const yv = ls.get("sb_varb", {}); yv[z] = Date.now(); ls.set("sb_varb", yv);

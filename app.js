@@ -521,6 +521,28 @@ function renderPuntos(all) {
 }
 
 // cartel del barrio (v2.4.5): estado + tres cifras grandes en positivo; el detalle queda plegado
+// Separar gravedad, tamaño de la muestra y antigüedad sin depender del color.
+function lecturaBarrio(a) {
+  const op = view.mode === "senal" && view.op;
+  const muestra = op ? a.ops[op] : a;
+  const n = muestra?.n || 0;
+  const v = value(a);
+  const partes = [v == null ? (n ? "Muestra insuficiente" : "Sin reportes")
+    : { [COL.bad]: "Impacto alto", [COL.mid]: "Impacto medio", [COL.ok]: "Impacto bajo" }[colorFor(v)]];
+  if (op) partes.push(esc(op));
+  if (n) {
+    if (view.mode === "luz") partes.push(a.luz0 + " de " + n + " sin luz");
+    else if (view.mode === "agua") partes.push(a.agua0 + " de " + n + " sin agua");
+    else if (view.mode === "senal") partes.push((op ? muestra.l[0] : a.sen0) + " de " + n + " sin señal",
+      (op ? muestra.l[1] : a.sen1) + " con señal intermitente");
+    else partes.push(n + (n === 1 ? " reporte" : " reportes"));
+    partes.push("Último " + new Date(muestra.last).toLocaleString("es-PY", {
+      timeZone: "America/Asuncion", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false
+    }) + " (Paraguay)");
+  }
+  if (a.resp) partes.push("<strong>Respaldo de 24 h</strong>");
+  return '<span class="lectura-barrio">' + partes.join(" · ") + '</span>';
+}
 function popupHtml(f) {
   const a = AGG[f.properties.id];
   const op = view.mode === "senal" && view.op;            // filtro por operadora (@mkipp77-lab, #19)
@@ -552,7 +574,7 @@ function popupHtml(f) {
     ${a.desdeCorte ? fila("Sin luz desde el corte", `${a.desdeCorte} vecino${a.desdeCorte > 1 ? "s" : ""}`) : ""}${a.rec ? fila("Volvió y se cortó otra vez", `${a.rec} vecino${a.rec > 1 ? "s" : ""}`) : ""}${opRows}</table>${view.mode === "general" ? `<div class="mu" style="font-size:12px;margin-top:4px">Estado general: combina luz (50%), agua (35%) y señal (15%).</div>` : ""}</details>` : "";
   const meta = `${op ? esc(op) + ": " : ""}${n ? n + " reporte" + (n > 1 ? "s" : "") + " · último " + ago(detalle.last) : "Sin reportes en " + perTxt()}${n && n < MIN ? " · pocos datos" : ""}${v != null && a.resp ? " · sin reportes recientes: se muestran las últimas 24 h" : v != null && frescura(a) === 2 ? " · dato de hace más de 3 h" : ""}`;
   return `<div class="pp"><div class="ph"><h3>${esc(nomB(f))}</h3>${est ? `<span class="est" style="background:${est[1]}${est[1] === COL.mid ? ";color:#1b1f24" : ""}">${est[0]}</span>` : ""}</div>
-    <div class="m">${meta}</div>${cifras}${lineas}${mas}</div>`;
+    <div class="m">${meta}</div>${lecturaBarrio(a)}${cifras}${lineas}${mas}</div>`;
 }
 // el recuadro del barrio queda abierto cuando llegan reportes nuevos: se actualiza su contenido
 // (idea y solución de @curcov, PR #1)
@@ -699,6 +721,7 @@ function renderRanking() {
     const a = AGG[id], v = value(a), f = BY_ID[id];
     const b = (lbl, x) => `<div style="white-space:nowrap">${lbl} ${a.n ? pct(x / a.n) : "–"}<div class="bar"><i style="width:${a.n ? (x / a.n) * 100 : 0}%"></i></div></div>`;
     return `<li><button data-id="${esc(id)}"><span class="sw" style="background:${colorFor(v)}"></span><span class="nm">${esc(nomB(f))}</span><span class="n">${a.n} rep.${a.last ? ` · ${ago(a.last)}` : ""}${ABB[id] ? ` · <span class="na" style="color:${ABB[id].graves ? COL.bad : "inherit"}">${ABB[id].cuadras} árbol${ABB[id].cuadras > 1 ? "es" : ""} conf.</span>` : ""}</span>
+      ${lecturaBarrio(a)}
       ${a.n ? `<span class="bars">${b("Sin luz", a.luz0)}${b("Sin agua", a.agua0)}${b("Mala señal", a.sen0 + 0.5 * a.sen1)}</span>` : ""}</button></li>`;
   };
   // sin búsqueda: los 5 más críticos; con búsqueda: todos los que coinciden (también los de pocos reportes)

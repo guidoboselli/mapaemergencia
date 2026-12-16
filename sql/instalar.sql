@@ -2310,6 +2310,9 @@ zonas as (
 zv as (
   select z.*,
     (select count(distinct v.device_id) from public.arboles_votos v where v.zona = z.zona and v.sigue and v.created_at > z.ult) as si,
+    -- La vigencia y el balance de despejes incluyen al autor. Corroborar requiere otro dispositivo.
+    exists (select 1 from public.arboles_votos v where v.zona = z.zona and v.sigue
+            and v.created_at > z.ult and v.device_id <> all(z.devs)) as otro_testigo,
     -- parche 20: último «sigue ahí» (para saber si el árbol sigue vigente en las últimas 24 h)
     (select max(v.created_at) from public.arboles_votos v where v.zona = z.zona and v.sigue and v.created_at > z.ult) as ult_si,
     -- parche 20: cuántos de los que lo reportaron avisaron que ya no está
@@ -2320,9 +2323,9 @@ zv as (
      or exists (select 1 from public.arboles a where a.zona = z.zona and a.levantado and a.created_at > z.ult)) as lf
   from zonas z
 ),
-zc as (  -- levantado: 2 vecinos lo dan por levantado, o 1 con foto · confirmado: 2 vecinos, reporte + "sigue ahí", o reporte con foto
+zc as (  -- levantado: 2 vecinos lo dan por levantado, o 1 con foto · confirmado: 2 vecinos, reporte + "sigue ahí" de otro dispositivo, o reporte con foto
   select *, ((le >= 2 and le > si) or lf or (le_own >= n and si = 0)) as lev,
-         (not ((le >= 2 and le > si) or lf or (le_own >= n and si = 0)) and (n >= 2 or si >= 1 or con_foto)) as conf,
+         (not ((le >= 2 and le > si) or lf or (le_own >= n and si = 0)) and (n >= 2 or otro_testigo or con_foto)) as conf,
          greatest(ult, coalesce(ult_si, ult)) > now() - interval '24 hours' as r24 from zv
 ),
 serie as (

@@ -914,7 +914,9 @@ function arbolCells() {
     // v2.5: también si todos los que lo reportaron avisan que ya no está (y nadie dijo que sigue)
     c.levantado = (c.lev >= 2 && c.lev > c.sigue) || foto || (propios.size >= c.devs.size && c.devs.size > 0 && !c.sigue);    // 2 vecinos distintos, o 1 con foto del después (o marcado como ya despejado)
     c.levReciente = c.levantado && Date.now() - ultLev < 24 * 3600e3; c.ultLev = ultLev;
-    c.conf = !c.levantado && (c.n >= 2 || (c.n >= 1 && c.sigue >= 1) || c.fotos.length > 0);   // 2 vecinos, reporte + «sigue ahí», o reporte con foto
+    // El autor puede renovar la vigencia, pero no ser su propio segundo testigo.
+    const otroTestigo = [...si].some(id => !c.devs.has(devKey(id)));
+    c.conf = !c.levantado && (c.n >= 2 || (c.n >= 1 && otroTestigo) || c.fotos.length > 0);
   }
   // despejados que nadie había reportado: se registran igual (trabajo de las cuadrillas)
   for (const m of sueltos) {

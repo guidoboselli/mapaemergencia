@@ -1569,6 +1569,7 @@ function resetArbForm() {
   Object.assign(aF, { lat: null, lng: null, acc: null, n: null, foto: null });
   $("#aFotoIn").value = ""; $("#aDone").hidden = true; $("#arbForm").hidden = false; $("#aErr").textContent = "";
   paintArb();
+  borradorArbol.desvincular();
 }
 function paintArb() {
   const f = aF.lat != null ? barrioAt(aF.lat, aF.lng) : null;
@@ -1613,10 +1614,12 @@ $("#aSend").addEventListener("click", async () => {
   if (aF.n == null) return (err.textContent = "Elegí cómo está el árbol.");
   err.textContent = ""; b.disabled = true;
   try {
+    const version = borradorArbol.version();
     let foto = null;
     if (aF.foto) { b.textContent = "Subiendo foto…"; try { foto = await subirFoto(aF.foto); } catch (x) { console.error(x); throw new Error("No se pudo subir la foto. Probá de nuevo, o quitala y enviá sin foto."); } }
     b.textContent = "Enviando…";
     const row = await store.insertArbol({ device_id: deviceId, lat: Math.round(aF.lat * 1e5) / 1e5, lng: Math.round(aF.lng * 1e5) / 1e5, nivel: aF.n || null, levantado: aF.n === 0, foto });
+    borradorArbol.confirmar(version);
     MIS_ARB.push(arbDeMarca(row)); ARB_VER++;
     const hoy = new Date().toDateString(), h = ls.get("sb_arb_hoy", {}), k = h.d === hoy ? h.n + 1 : 1; ls.set("sb_arb_hoy", { d: hoy, n: k });
     if (!arbOn) setArb(true); else arbRefresh();
@@ -1831,8 +1834,32 @@ async function comprimirFoto(file) {
 // foto pendiente: si no hay señal, se guarda en el teléfono (IndexedDB) y se sube junto con el reporte en cola
 const fotoDB = (() => {
   const abrir = () => new Promise((ok, ko) => { const r = indexedDB.open("mapa", 1); r.onupgradeneeded = () => r.result.createObjectStore("f"); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
-  const op = async (modo, fn) => { const db = await abrir(); return new Promise((ok, ko) => { const tx = db.transaction("f", modo), q = fn(tx.objectStore("f")); tx.oncomplete = () => ok(q && q.result); tx.onerror = () => ko(tx.error); }); };
+  const op = async (modo, fn) => {
+    const db = await abrir();
+    try {
+      return await new Promise((ok, ko) => {
+        const tx = db.transaction("f", modo), q = fn(tx.objectStore("f"));
+        tx.oncomplete = () => ok(q && q.result);
+        tx.onabort = tx.onerror = () => ko(tx.error);
+      });
+    } finally { db.close(); }
+  };
   return {
+    // Leer y comprobar la versión en la misma transacción que escribe o descarta.
+    borrador: (tipo, cambiar) => op("readwrite", st => {
+      const clave = "borrador:" + tipo, resultado = {};
+      const lectura = st.get(clave);
+      lectura.onsuccess = () => {
+        const previo = lectura.result;
+        const actual = previo && Date.now() - previo.fecha < 24 * 3600e3 ? previo : null;
+        const siguiente = cambiar ? cambiar(actual) : actual;
+        if (siguiente !== actual) {
+          if (siguiente) st.put(siguiente, clave); else st.delete(clave);
+        } else if (previo && !actual) st.delete(clave);
+        resultado.result = siguiente;
+      };
+      return resultado;
+    }),
     set: (b) => op("readwrite", (st) => st.put(b, "pend")).then(() => true).catch(() => false),
     get: () => op("readonly", (st) => st.get("pend")).catch(() => null),
     del: () => op("readwrite", (st) => st.delete("pend")).catch(() => null)
@@ -2191,11 +2218,12 @@ $("#ptSend").addEventListener("click", async () => {
   if (nombre.length < 2) return (err.textContent = "Escribí el nombre del lugar.");
   if (pt.lat == null) return (err.textContent = "Marcá la ubicación del lugar.");
   err.textContent = ""; const b = $("#ptSend"); b.disabled = true; b.textContent = "Publicando…";
-  const f = barrioAt(pt.lat, pt.lng);
+  const f = barrioAt(pt.lat, pt.lng), version = borradorPunto.version();
   try {
     const saved = await store.insertPunto({ device_id: deviceId, nombre, tipos: [...pt.tipos], detalle: $("#ptDetalle").value.trim() || null,
       contacto: $("#ptContacto").value.trim() || null, es_responsable: $("#ptResp").checked,
       lat: Math.round(pt.lat * 1e5) / 1e5, lng: Math.round(pt.lng * 1e5) / 1e5, barrio_id: f ? f.properties.id : null });
+    borradorPunto.confirmar(version);
     addPunto(saved); if (STATS && DEMO) STATS.puntos++; renderAyuda();
     $("#ptWa").href = "https://wa.me/?text=" + encodeURIComponent(nombre + " ofrece " + [...pt.tipos].map((k) => TK[k].t.toLowerCase()).join(", ") + ". Mirá el mapa: " + shareUrl);
     pt.tipos.clear(); pt.lat = pt.lng = null; $$("#ptTipos button").forEach((x) => x.setAttribute("aria-pressed", "false"));
@@ -2203,6 +2231,99 @@ $("#ptSend").addEventListener("click", async () => {
     $("#ptForm").hidden = true; $("#ptDone").hidden = false;
   } catch (e) { err.textContent = e.message || "No se pudo publicar."; }
   finally { b.disabled = false; b.textContent = "Publicar punto"; }
+});
+
+// Guardado voluntario, local y sin envío automático. Una copia por formulario.
+function gestorBorrador(tipo, enviar, capturar, restaurar) {
+  const panel = document.createElement("div");
+  panel.className = "privacy";
+  panel.innerHTML = `<p>El borrador incluye la ubicación y los datos que completaste. Se guarda en este navegador por 24 h. Evitá guardarlo en un equipo compartido.</p>
+    <button type="button" class="lk" data-guardar>Guardar borrador</button>
+    <button type="button" class="lk" data-recuperar hidden>Recuperar</button>
+    <button type="button" class="lk" data-descartar hidden>Descartar copia</button>
+    <p role="status"></p>`;
+  enviar.before(panel);
+  const guardar = panel.querySelector("[data-guardar]"), recuperar = panel.querySelector("[data-recuperar]");
+  const descartar = panel.querySelector("[data-descartar]"), aviso = panel.querySelector("[role=status]");
+  let visto = null, asociado = null;
+  function mostrar(d, mensaje) {
+    visto = d?.id || null;
+    recuperar.hidden = descartar.hidden = !d;
+    guardar.textContent = d ? "Reemplazar borrador" : "Guardar borrador";
+    aviso.textContent = mensaje || (d ? "Copia local del " + new Date(d.fecha).toLocaleString("es-PY") + ". Recuperarla reemplaza lo escrito." : "");
+  }
+  async function operar(accion) {
+    if (enviar.disabled || guardar.disabled) return;
+    if (accion === "guardar" && tipo === "arbol" && $("#aFotoLbl").textContent === "Preparando foto…") {
+      aviso.textContent = "Esperá a que termine de prepararse la foto."; return;
+    }
+    const esperado = visto;
+    const nuevo = accion === "guardar" ? {
+      id: crypto.randomUUID?.() || Date.now() + "-" + Math.random(), fecha: Date.now(), datos: capturar()
+    } : null;
+    guardar.disabled = recuperar.disabled = descartar.disabled = true;
+    const foto = tipo === "arbol" ? $("#aFotoIn") : null;
+    if (accion !== "leer") { enviar.disabled = true; if (foto) foto.disabled = true; }
+    try {
+      let coincide = false;
+      const d = await fotoDB.borrador(tipo, actual => {
+        coincide = (actual?.id || null) === esperado;
+        if (!coincide || accion === "leer" || accion === "recuperar") return actual;
+        return nuevo;
+      });
+      if (accion === "leer") return mostrar(d);
+      if (!coincide) return mostrar(d, "La copia cambió en otra pestaña o venció. Revisá antes de continuar.");
+      asociado = d?.id || null;
+      if (accion === "recuperar" && d) {
+        restaurar(d.datos);
+        mostrar(d, "Revisá los datos y el mapa antes de enviar. Si el aviso ya aparece, descartá la copia.");
+      } else mostrar(d, d ? "Borrador guardado en este equipo. No se envía solo." : "Copia local descartada.");
+    } catch (e) {
+      aviso.textContent = "No se pudo acceder al borrador. Mantené abierta esta ficha para conservar lo escrito.";
+    } finally {
+      guardar.disabled = recuperar.disabled = descartar.disabled = false;
+      if (accion !== "leer") { enviar.disabled = false; if (foto) foto.disabled = false; }
+    }
+  }
+  guardar.onclick = () => operar("guardar");
+  recuperar.onclick = () => operar("recuperar");
+  descartar.onclick = () => operar("descartar");
+  operar("leer");
+  return {
+    version: () => asociado,
+    desvincular: () => { asociado = null; },
+    async confirmar(id) {
+      if (!id) return;
+      try {
+        const d = await fotoDB.borrador(tipo, actual => actual?.id === id ? null : actual);
+        if (asociado === id) asociado = null;
+        mostrar(d);
+      } catch (e) { aviso.textContent = "Se publicó el aviso pero no se pudo borrar la copia local."; }
+    }
+  };
+}
+const coordBorrador = v => v == null ? null : +v.toFixed(5);
+const borradorArbol = gestorBorrador("arbol", $("#aSend"), () => ({
+  lat: coordBorrador(aF.lat), lng: coordBorrador(aF.lng), n: aF.n, foto: aF.foto
+}), d => {
+  $("#aFotoDel").click();
+  Object.assign(aF, d, { acc: null });
+  if (d.foto) {
+    const img = $("#aFotoImg"), url = URL.createObjectURL(d.foto);
+    img.onload = img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url; img.hidden = false; $("#aFotoPrev").hidden = false;
+    $("#aFotoLbl").textContent = "Cambiar foto";
+  }
+  paintArb();
+});
+const borradorPunto = gestorBorrador("ayuda", $("#ptSend"), () => ({
+  lat: coordBorrador(pt.lat), lng: coordBorrador(pt.lng), tipos: [...pt.tipos],
+  nombre: $("#ptNombre").value, detalle: $("#ptDetalle").value, contacto: $("#ptContacto").value
+}), d => {
+  pt.lat = d.lat; pt.lng = d.lng; pt.tipos = new Set(d.tipos);
+  $$("#ptTipos button").forEach(b => b.setAttribute("aria-pressed", pt.tipos.has(b.dataset.t)));
+  $("#ptNombre").value = d.nombre; $("#ptDetalle").value = d.detalle; $("#ptContacto").value = d.contacto;
+  $("#ptResp").checked = false; paintPtLoc();
 });
 
 /* ---------- info útil ---------- */

@@ -333,6 +333,8 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <p class="rsub" id="rutaSub"></p>
   <div class="ropts" id="rutaOrd" role="group" aria-label="Ordenar"><button data-ro="prio" aria-pressed="true">Prioridad</button><button data-ro="cerca" aria-pressed="false">Más cerca</button><button data-ro="rec" aria-pressed="false">Más recientes</button><button data-ro="urg" aria-pressed="false">Urgentes</button><button data-ro="barrio" aria-pressed="false">Barrio</button></div>
   <div class="racc"><button class="btn primary" id="rutaGo">Abrir ruta en Google Maps</button><button class="btn ghost" id="rutaCsv">Descargar CSV</button></div>
+  <p class="rsub">Las rutas de más de cuatro paradas se abren por tramos.</p>
+  <div id="rutaTramos" hidden></div>
   <ul class="rlist" id="rutaList"></ul>
 </section>
 

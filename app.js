@@ -1097,7 +1097,7 @@ document.addEventListener("click", (e) => {
   }
   if (e.target.closest("#abAdd")) abrirArbolForm();
   if (e.target.closest("#abYo")) cercaMio();
-  if (e.target.closest("#abRuta")) openRuta();
+  if (e.target.closest("#abRuta")) { $("#rutaTramos").hidden = true; openRuta(); }
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "abH") { AF.h = +e.target.value; arbRefresh(); }
@@ -1153,6 +1153,47 @@ function prioridad(c) {
   const t = tipoCalle(c.lat, c.lng) ?? 0;
   return (t === 3 ? [9, 2, 1, 1] : t >= 1 ? [9, 3, 2, 1] : [9, 4, 3, 2])[c.max] || 4;
 }
+// Maps admite tres puntos intermedios y un destino en el navegador móvil.
+const PARADAS_TRAMO = 4;
+function abrirTramos(pts) {
+  const ll = c => c.lat.toFixed(5) + "," + c.lng.toFixed(5);
+  const panel = $("#rutaTramos");
+  panel.replaceChildren();
+  const aviso = document.createElement("p");
+  aviso.className = "rsub";
+  aviso.textContent = "Abrí los tramos en orden. Esta selección queda fija hasta que vuelvas a preparar la ruta.";
+  panel.append(aviso);
+  for (let i = 0; i < pts.length; i += PARADAS_TRAMO) {
+    const tramo = pts.slice(i, i + PARADAS_TRAMO);
+    const origen = i ? ll(pts[i - 1]) : RUTA_POS?.map(v => v.toFixed(5)).join(",");
+    const url = new URL("https://www.google.com/maps/dir/");
+    url.searchParams.set("api", "1");
+    if (origen) url.searchParams.set("origin", origen);
+    if (tramo.length > 1) url.searchParams.set("waypoints", tramo.slice(0, -1).map(ll).join("|"));
+    url.searchParams.set("destination", ll(tramo[tramo.length - 1]));
+    url.searchParams.set("travelmode", "driving");
+    if (pts.length <= PARADAS_TRAMO) {
+      panel.hidden = true;
+      window.open(url.href, "_blank", "noopener");
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = url.href; link.target = "_blank"; link.rel = "noopener";
+    link.className = "btn ghost";
+    link.textContent = "Tramo " + (i / PARADAS_TRAMO + 1) + " · " +
+      (tramo.length === 1 ? "parada " + (i + 1) : "paradas " + (i + 1) + " a " + (i + tramo.length));
+    const lista = document.createElement("ol");
+    lista.start = i + 1;
+    for (const c of tramo) {
+      const item = document.createElement("li");
+      item.textContent = ARB[c.max] + " · " + ll(c);
+      lista.append(item);
+    }
+    panel.append(link, lista);
+  }
+  panel.hidden = false;
+  panel.querySelector("a").focus();
+}
 const fmtDist = (d) => (d < 1000 ? Math.round(d / 10) * 10 + " m" : (d / 1000).toFixed(d < 10000 ? 1 : 0).replace(".", ",") + " km");
 function openRuta() {
   openSheet("#sheetRuta"); renderRuta();
@@ -1189,7 +1230,7 @@ function renderRuta() {
   }).join("") + (it.length > MAX ? `<li class="rmore">Se muestran los primeros ${MAX}. Descargá el CSV para verlos todos.</li>` : it.length ? "" : `<li class="rmore">No hay árboles con este filtro.</li>`);
 }
 document.addEventListener("click", (e) => {
-  const o = e.target.closest("#rutaOrd [data-ro]"); if (o) { RUTA_ORD = o.dataset.ro; renderRuta(); return; }
+  const o = e.target.closest("#rutaOrd [data-ro]"); if (o) { $("#rutaTramos").hidden = true; RUTA_ORD = o.dataset.ro; renderRuta(); return; }
   const v = e.target.closest("[data-rv]");
   if (v) { const k = v.dataset.rv, pos = ARB_POS[k] || (() => { const c = arbolCells().find((x) => x.k === k); return c && [c.lat, c.lng]; })(); closeSheets(); if (!arbOn) setArb(true); if (pos) { map.setView(pos, 17); setTimeout(() => { const m = ARB_MK[k]; if (m) m.openPopup(); }, 450); } return; }
   if (e.target.closest("#rutaGo")) {
@@ -1200,10 +1241,7 @@ document.addEventListener("click", (e) => {
       pts = out;
     } else pts = pts.slice(0, 10);
     if (!pts.length) return;
-    const ll = (c) => c.lat.toFixed(5) + "," + c.lng.toFixed(5), last = pts[pts.length - 1];
-    const url = "https://www.google.com/maps/dir/?api=1" + (RUTA_POS ? "&origin=" + RUTA_POS.map((x) => x.toFixed(5)).join(",") : "") + "&destination=" + ll(last) +
-      (pts.length > 1 ? "&waypoints=" + encodeURIComponent(pts.slice(0, -1).map(ll).join("|")) : "") + "&travelmode=driving";
-    window.open(url, "_blank", "noopener");
+    abrirTramos(pts);
   }
   if (e.target.closest("#rutaCsv")) {
     const { it } = rutaItems();

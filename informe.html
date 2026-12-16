@@ -205,14 +205,23 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     }
     h += `<p class="sub" style="margin:2px 0 0">Tocá una barra para ver el ranking de barrios.</p>`;
     // progreso: cambios positivos de las últimas 24 h
-    if (CAMB && CAMB.length) {
-      const c6 = Date.now() - 6 * 3600e3;
+    const corte = actualizado.getTime();
+    const CAMB = (serieCambios || []).filter(c => {
+      const t = Date.parse(c.created_at);
+      return t >= corte - 24 * 3600e3 && t <= corte;
+    });
+    if (cambiosAtrasados) {
+      const fecha = consultaAt ? " Última consulta correcta " + consultaAt.toLocaleString("es-PY") + "." : "";
+      h += `<p class="err" role="status">No se pudo actualizar el progreso.${fecha} Se reintentará automáticamente.</p>`;
+    }
+    if (CAMB.length) {
+      const c6 = corte - 6 * 3600e3;
       const k = (sv, cb, d) => CAMB.filter((c) => c.servicio === sv && c.cambio === cb && (!d || Date.parse(c.created_at) >= c6)).length;
       const luzV = k("luz", "volvio", 1), luzC = k("luz", "se_corto", 1), aguaV = k("agua", "volvio", 1), arbL = k("arbol", "levantado", 1);
       h += `<h2>Progreso · últimas 6 h</h2><p class="sub">Vecinos que actualizaron su reporte con buenas noticias · en 24 h: ${nf(k("luz", "volvio"))} recuperaron la luz y ${nf(k("luz", "se_corto"))} la perdieron</p>`;
       h += `<div class="kpis k4"><div class="kpi ok"><b>▲ ${nf(luzV)}</b><span>recuperaron la luz</span></div><div class="kpi ok"><b>▲ ${nf(aguaV)}</b><span>recuperaron el agua</span></div><div class="kpi ok"><b>${nf(arbL)}</b><span>árboles levantados</span></div><div class="kpi"><b>▼ ${nf(luzC)}</b><span>volvieron a perder la luz</span></div></div>`;
       // por hora: verde hacia arriba (volvió), rojo hacia abajo (se cortó)
-      const now = new Date(); now.setMinutes(0, 0, 0); const cols = [];
+      const now = new Date(corte); now.setMinutes(0, 0, 0); const cols = [];
       for (let i = 23; i >= 0; i--) {
         const a = now.getTime() - i * 3600e3, b = a + 3600e3;
         const inH = CAMB.filter((c) => { const t = Date.parse(c.created_at); return c.servicio === "luz" && t >= a && t < b; });
@@ -290,21 +299,31 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
   $("#app").addEventListener("keydown", (e) => { const el = e.target.closest("[data-rk]"); if (el && last && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(el); } });
 
   /* ---------- datos ---------- */
-  let last = null, actualizado = null, CAMB = null, CAMBIOS_TOT = null, MEJORAS_TOT = null, totAt = 0;
+  let last = null, actualizado = null, serieCambios = null, CAMBIOS_TOT = null, MEJORAS_TOT = null, totAt = 0;
+  let consultaAt = null, cambiosAtrasados = false, cargando = false, reintento;
   async function cargar() {
+    if (cargando) return;
+    cargando = true;
+    clearTimeout(reintento);
     try {
       let D;
-      if (DEMO) { D = demo(); CAMB = demoCambios(); CAMBIOS_TOT = Math.round(Math.max(0, (D.reportes || 0) - (D.vecinos || 0)) * 0.17); MEJORAS_TOT = Math.round(CAMBIOS_TOT * 0.6); }
+      if (DEMO) { D = demo(); serieCambios = demoCambios(); CAMBIOS_TOT = Math.round(Math.max(0, (D.reportes || 0) - (D.vecinos || 0)) * 0.17); MEJORAS_TOT = Math.round(CAMBIOS_TOT * 0.6); }
       else {
         const r = await fetch(C.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/informe", {
           method: "POST", headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: "Bearer " + C.SUPABASE_ANON_KEY, "Content-Type": "application/json" }, body: "{}" });
         if (!r.ok) throw new Error("HTTP " + r.status);
         D = await r.json();
+        if (!D || D.vecinos == null) throw new Error("vacío");
         try {
           const rc = await fetch(C.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/cambios_rapidos", {
             method: "POST", headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: "Bearer " + C.SUPABASE_ANON_KEY, "Content-Type": "application/json" }, body: "{}" });
-          if (rc.ok) CAMB = await rc.json();
-        } catch (e) {}
+          if (!rc.ok) throw new Error("HTTP " + rc.status);
+          const cambios = await rc.json();
+          if (!Array.isArray(cambios)) throw new Error("Cambios no disponibles");
+          serieCambios = cambios;
+          consultaAt = new Date();
+          cambiosAtrasados = false;
+        } catch (e) { cambiosAtrasados = true; }
         // total de cambios de estado desde el inicio: sale del panel técnico (en caché); se pide cada 15 min como mucho
         if (Date.now() - totAt > 15 * 60000) try {
           const rp = await fetch(C.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/panel", {
@@ -312,20 +331,20 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
           if (rp.ok) { const t = ((await rp.json()) || {}).tecnico || {}; if (t.act_cambio != null) { CAMBIOS_TOT = t.act_cambio; MEJORAS_TOT = t.act_mejora != null ? t.act_mejora : null; totAt = Date.now(); } }
         } catch (e) {}
       }
-      if (!D || D.vecinos == null) throw new Error("vacío");
       last = D; actualizado = D.actualizado ? new Date(D.actualizado) : new Date();
-      render(D); $("#err").hidden = true; $("#dot").classList.remove("off"); reloj();
+      render(D); $("#err").hidden = true; $("#dot").classList.toggle("off", cambiosAtrasados); reloj();
+      if (cambiosAtrasados) reintento = setTimeout(cargar, 60000);
     } catch (e) {
       console.error(e);
       if (!last) { $("#err").hidden = false; $("#err").textContent = "No se pudo cargar el informe. Se reintenta solo en un minuto."; }
-      $("#dot").classList.add("off"); setTimeout(cargar, 60000);
-    }
+      $("#dot").classList.add("off"); reintento = setTimeout(cargar, 60000);
+    } finally { cargando = false; }
   }
   function reloj() {
     if (!actualizado) return;
     const m = Math.max(0, Math.round((Date.now() - actualizado) / 60000));
     const hm = actualizado.toLocaleTimeString("es-PY", { hour: "2-digit", minute: "2-digit", hour12: false });
-    $("#upd").textContent = `Actualizado ${m < 1 ? "recién" : m < 60 ? "hace " + m + " min" : "a las " + hm} · se actualiza solo${DEMO ? " · prueba" : ""}`;
+    $("#upd").textContent = `Actualizado ${m < 1 ? "recién" : m < 60 ? "hace " + m + " min" : "a las " + hm} · ${cambiosAtrasados ? "progreso pendiente de actualización" : "se actualiza solo"}${DEMO ? " · prueba" : ""}`;
   }
   setInterval(reloj, 30000);
   setInterval(() => { if (document.visibilityState === "visible") cargar(); }, 5 * 60000);

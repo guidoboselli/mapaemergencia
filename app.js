@@ -167,6 +167,32 @@ const Demo = {
 };
 
 let sb = null, statsRapidas = true, cambiosRapidos = true, votosArbOff = false;
+// Primera página con total y mayor id. Las altas posteriores quedan para la siguiente consulta.
+async function leerPorId(tabla, columnas, desde, alRecibir, maximo = Infinity) {
+  const filas = [];
+  let anterior = null, total = null;
+  for (;;) {
+    let q = sb.from(tabla).select(columnas, anterior == null ? { count: "exact" } : {});
+    if (desde) q = q.gte("created_at", desde);
+    if (anterior != null) q = q.lt("id", anterior);
+    const { data, error, count } = await q.order("id", { ascending: false }).limit(1000);
+    if (error) throw error;
+    if (anterior == null) total = count ?? null;
+    if (total > maximo || filas.length + data.length > maximo) {
+      throw Object.assign(new Error("El historial supera el límite de descarga."), { excedeLimite: true });
+    }
+    if (!data.length) break;
+    const ultimo = data[data.length - 1].id;
+    if (ultimo == null || (anterior != null && ultimo >= anterior)) throw new Error("La lectura no avanzó.");
+    anterior = ultimo;
+    filas.push(...data);
+    if (alRecibir) alRecibir(filas.length);
+    if (total != null && filas.length >= total) break;
+  }
+  if (total != null && filas.length !== total) throw new Error("El total cambió durante la lectura.");
+  return filas;
+}
+
 const Supa = {
   async load() {
     const h = Math.max(24, view.hours); loadedH = h;   // v2.5: siempre 24 h, para el respaldo de los barrios sin datos recientes
@@ -212,12 +238,11 @@ const Supa = {
   },
   async loadPuntos() {
     const since = new Date(Date.now() - 30 * 86400e3).toISOString(), vs = new Date(Date.now() - 72 * 3600e3).toISOString();
-    const [a, b] = await Promise.all([
-      sb.from("puntos").select("*").gte("created_at", since).order("created_at", { ascending: false }).limit(3000),
-      sb.from("puntos_votos").select("punto_id,device_id,activo,created_at").gte("created_at", vs).order("created_at", { ascending: false }).limit(10000)
+    const [puntos, votos] = await Promise.all([
+      leerPorId("puntos", "*", since),
+      leerPorId("puntos_votos", "id,punto_id,device_id,activo,created_at", vs)
     ]);
-    if (a.error) throw a.error; if (b.error) throw b.error;
-    return { puntos: a.data, votos: b.data };
+    return { puntos, votos };
   },
   async insertPunto(p) {
     let { data, error } = await sb.from("puntos").insert(p).select().single();
@@ -2248,15 +2273,10 @@ $("#waBtn").href = "https://wa.me/?text=" + encodeURIComponent((C.TEXTO_COMPARTI
 const COLS = "id," + RCOLS;
 async function fetchAll() {
   if (DEMO) return Demo.all();
-  const out = [];
-  for (let from = 0; from < 500000; from += 1000) {
-    const { data, error } = await sb.from("reportes").select(COLS).order("created_at", { ascending: true }).range(from, from + 999);
-    if (error) throw error;
-    out.push(...data);
-    $("#dlMsg").textContent = "Descargando… " + out.length.toLocaleString("es-PY") + " reportes";
-    if (data.length < 1000) break;
-  }
-  return out;
+  const out = await leerPorId("reportes", COLS, null, n => {
+    $("#dlMsg").textContent = "Descargando… " + n.toLocaleString("es-PY") + " reportes";
+  }, 500000);
+  return out.sort((a, b) => a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id - b.id);
 }
 const yn = (b) => (b == null ? "" : b ? "si" : "no");
 const localIso = (iso) => { const d = new Date(iso), p = (n) => String(n).padStart(2, "0");
@@ -2333,7 +2353,9 @@ $("#open").addEventListener("click", async (e) => {
       return;
     }
     msg.textContent = "Descargado.";
-  } catch (er) { console.error(er); msg.textContent = "No se pudo descargar. Revisá tu conexión."; }
+  } catch (er) { console.error(er); msg.textContent = er.excedeLimite
+    ? "El historial supera los 500.000 reportes. No se generó un archivo parcial."
+    : "No se pudo descargar. Revisá tu conexión."; }
 });
 if (REPO) $("#open").insertAdjacentHTML("beforeend", `<p class="api">Código abierto (MIT): <a href="${esc(REPO)}" target="_blank" rel="noopener">${esc(REPO.replace("https://", ""))}</a>. Cualquiera puede proponer mejoras.</p>`);
 if (!DEMO) {

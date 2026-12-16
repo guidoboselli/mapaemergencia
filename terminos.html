@@ -30,7 +30,25 @@ a{color:var(--acc)}
 <li><b>Código y datos abiertos.</b> El código es libre (MIT) y los reportes se publican como datos abiertos (CC BY 4.0). Los comentarios opcionales no se publican.</li>
 <li><b>Uso responsable.</b> No cargues datos falsos, ofensivos ni de otras personas; los reportes abusivos pueden eliminarse.</li>
 </ul>
-<p class="mut">Consultas o pedidos de eliminación: <a href="https://github.com/guidoboselli/mapaemergencia/issues" target="_blank" rel="noopener">github.com/guidoboselli/mapaemergencia</a></p>
+<section aria-labelledby="retiro">
+  <h2 id="retiro">Cómo pedir que se retire información</h2>
+  <p><strong>Las consultas en GitHub son públicas.</strong> No publiques ahí tu domicilio, teléfono, documentos, coordenadas ni fotos. Tampoco incluyas datos de otras personas.</p>
+  <p id="sinCorreo">Todavía no se indica un correo para retiros. En GitHub podés pedir que el equipo habilite un canal privado sin dar detalles de tu caso.</p>
+  <p id="conCorreo" hidden><a id="correoRetiro">Pedir el retiro por correo</a>. Indicá qué tipo de publicación querés retirar y una referencia breve. No hace falta adjuntar tu documento ni volver a enviar la foto.</p>
+  <p class="mut"><a href="https://github.com/guidoboselli/mapaemergencia/issues" target="_blank" rel="noopener">Consultas públicas en GitHub</a></p>
+</section>
+<script src="config.js"></script>
+<script>
+  (() => {
+    const correo = window.CONFIG?.CORREO_RETIRO;
+    if (typeof correo !== "string" || !/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(correo)) return;
+    const enlace = document.getElementById("correoRetiro");
+    enlace.href = "mailto:" + correo;
+    enlace.textContent += " a " + correo;
+    document.getElementById("sinCorreo").hidden = true;
+    document.getElementById("conCorreo").hidden = false;
+  })();
+</script>
 </main>
 </body>
 </html>

@@ -9,6 +9,8 @@
 //  (Project Settings → API) y volvé a subir la carpeta.
 
 window.CONFIG = {
+  // Correo público del equipo para recibir pedidos privados de retiro. Dejar vacío si no está habilitado.
+  CORREO_RETIRO: "",
   SUPABASE_URL: "https://whllvpsufbhwyethggkf.supabase.co",
   // clave "anon public" (es pública por diseño; la seguridad está en las reglas de sql/instalar.sql)
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndobGx2cHN1ZmJod3lldGhnZ2tmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5OTAxMjUsImV4cCI6MjExMjU2NjEyNX0.1OMxtvzHwoYBLfFUZHIa-kqmTCVZCHOM_3rXXBUKZ7Y",

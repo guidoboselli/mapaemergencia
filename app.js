@@ -1718,18 +1718,46 @@ function applyLocal(row) {
 }
 // Estados de envío y reporte rechazado recuperable: ideas de @mkipp77-lab (PR #8).
 const NO_GUARDA = "No hay conexión y tu teléfono no permitió guardarlo. No cierres esta página: tus respuestas siguen acá, probá de nuevo en un rato.";
-function encolar(row) { if (!ls.set("sb_pending", row)) { const e = new Error(NO_GUARDA); e.noGuarda = true; throw e; } }
-async function submit(row) {
+function encolar(row) {
+  const _version = crypto.randomUUID?.() || Date.now() + "-" + Math.random();
+  if (!ls.set("sb_pending", { ...row, _version })) {
+    const e = new Error(NO_GUARDA); e.noGuarda = true; throw e;
+  }
+}
+// Una sola transmisión por origen. Sin Web Locks, serializar al menos en esta pestaña.
+let enviando = false;
+async function conEnvio(tarea) {
+  if (navigator.locks) return navigator.locks.request("sb_envio", { ifAvailable: true }, lock => tarea(!!lock));
+  if (enviando) return tarea(false);
+  enviando = true;
+  try { return await tarea(true); } finally { enviando = false; }
+}
+function submit(row) {
+  return conEnvio(libre => {
+    if (libre) return enviar(row).then(st => {
+      if (st === "reemplazado") throw new Error("Hay un reporte más reciente. Revisá tu último estado.");
+      return st;
+    });
+    encolar(row); ls.set("sb_rechazado", null); applyLocal(row); schedule(30000); renderEnvio();
+    return "wait";
+  });
+}
+// Los pendientes de versiones anteriores no tienen _version.
+const versionActual = () => ls.get("sb_pending", null)?._version;
+async function enviar(row, version = versionActual()) {
   ls.set("sb_rechazado", null);
   const since = Date.now() - ls.get("sb_last", 0);
   if (since < GAP) { encolar(row); applyLocal(row); schedule(GAP - since); renderEnvio(); return "wait"; }
   try {
     const saved = await store.insert(row);
-    ls.set("sb_last", Date.now()); ls.set("sb_pending", null);
+    ls.set("sb_last", Date.now());
+    if (versionActual() !== version) return "reemplazado";
+    ls.set("sb_pending", null);
     trackChange(reports.get(deviceId), saved);
     ls.set("sb_mine", saved); upsert(saved); render(); loadStats();
     return "sent";
   } catch (e) {
+    if (versionActual() !== version) return "reemplazado";
     if (e.offline) { encolar(row); applyLocal(row); schedule(30000); renderEnvio(); return "offline"; }
     if (e.cooldown) { ls.set("sb_last", Date.now()); encolar(row); applyLocal(row); schedule(GAP); renderEnvio(); return "wait"; }
     throw e;
@@ -1737,32 +1765,41 @@ async function submit(row) {
 }
 let tmr = null;
 function schedule(ms) { clearTimeout(tmr); tmr = setTimeout(retryPending, ms + 500); }
-let retrying = false;
 async function retryPending() {
-  const p = ls.get("sb_pending", null);
-  if (!p || retrying) return;
-  retrying = true;
+  if (ls.get("sb_pending", null)) return conEnvio(libre => libre && reintentar());
+}
+async function reintentar() {
+  const pendiente = ls.get("sb_pending", null);
+  if (!pendiente) return;
+  const { _version, ...p } = pendiente; // la versión nunca viaja al servidor
+  const vigente = () => versionActual() === _version;
   try {
     const fp = ls.get("sb_foto_pend", null);
     if (fp != null) {
       const blob = FOTO_ON && p.arbol > 0 ? await fotoDB.get() : null;
+      if (!vigente()) return;
       if (!blob) { ls.set("sb_foto_pend", null); fotoDB.del(); }
       else {
-        try { p.foto = await subirFoto(blob); ls.set("sb_pending", p); ls.set("sb_foto_pend", null); fotoDB.del(); }
-        catch (e) {
+        try {
+          p.foto = await subirFoto(blob);
+          if (!vigente()) return;
+          ls.set("sb_pending", { ...p, _version }); ls.set("sb_foto_pend", null); fotoDB.del();
+        } catch (e) {
+          if (!vigente()) return;
           const n = navigator.onLine ? fp + 1 : fp;
           if (!navigator.onLine || n < 3) { ls.set("sb_foto_pend", n); schedule(30000); return; } // esperar señal
           ls.set("sb_foto_pend", null); fotoDB.del(); // 3 intentos con red: mandar el reporte sin foto para no trabarlo
         }
       }
     }
-    const st = await submit(p);
+    const st = await enviar(p, _version);
     if (st === "sent") { $("#liveTxt").textContent = "Tu reporte pendiente ya se envió."; $("#qmsg").textContent = "Enviado."; setTimeout(renderLive, 4000); }
   } catch (e) {
+    if (!vigente() || e.noGuarda) return;
     // rechazado por el servidor: no insistir solo, pero guardar las respuestas para revisarlas y reenviarlas
     ls.set("sb_pending", null); ls.set("sb_foto_pend", null); fotoDB.del();
     ls.set("sb_rechazado", { row: p, msg: String(e.message || "").slice(0, 160), t: Date.now() });
-  } finally { retrying = false; renderEnvio(); }
+  } finally { renderEnvio(); }
 }
 function renderEnvio() {
   const el = $("#envio"); if (!el) return;

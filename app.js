@@ -2056,7 +2056,15 @@ function pState(p) {
 }
 const HEART = '<svg class="hz" viewBox="0 0 36 34" aria-hidden="true"><path d="M18 31.5C7.5 24.4 2 18.6 2 11.6 2 6.6 5.8 2.8 10.5 2.8c3.3 0 5.9 1.8 7.5 4.6 1.6-2.8 4.2-4.6 7.5-4.6C30.2 2.8 34 6.6 34 11.6c0 7-5.5 12.8-16 19.9z"/></svg>';
 const ayLayer = L.layerGroup(); if (view.ay) ayLayer.addTo(map);
-let ayFilter = "";
+let ayFilter = "", ayCargando = false, ayError = false, ayActualizado = null;
+function estadoAyuda() {
+  const hora = ayActualizado?.toLocaleString("es-PY", { dateStyle: "short", timeStyle: "short" });
+  const aviso = ayCargando ? "Consultando puntos de ayuda…" : ayError ? "No se pudieron actualizar los puntos de ayuda." : "";
+  $("#ayEstado").textContent = [aviso, hora ? "Última consulta correcta " + hora + "." : ""].filter(Boolean).join(" ");
+  $("#ayReintentar").hidden = !ayError;
+  $("#ayReintentar").disabled = ayCargando;
+}
+$("#ayReintentar").addEventListener("click", loadPuntos);
 function contactLink(c) {
   const d = String(c || "").replace(/\D/g, "");
   if (d.length < 6) return "";
@@ -2119,7 +2127,7 @@ function renderAyuda() {
       .on("click", () => openPunto(p.id)).addTo(ayLayer);
   }
   // lista
-  const present = TIPOS.filter((t) => ps.some(({ p, st }) => st.k !== "off" && (p.tipos || []).includes(t.k)));
+  const present = TIPOS.filter((t) => t.k === ayFilter || ps.some(({ p, st }) => st.k !== "off" && (p.tipos || []).includes(t.k)));
   $("#ayFilter").innerHTML = present.length ? [`<button class="chip sm" data-f="" aria-pressed="${!ayFilter}">Todos</button>`,
     ...present.map((t) => `<button class="chip sm" data-f="${t.k}" aria-pressed="${ayFilter === t.k}">${esc(t.t)}</button>`)].join("") : "";
   const ref = refPoint(), rank = { ok: 0, old: 1, off: 2 };
@@ -2130,7 +2138,7 @@ function renderAyuda() {
       <span class="nm">${esc(p.nombre)}</span><span class="d">${fmtD(d)}</span>
       <span class="tchips">${(p.tipos || []).map((k) => `<span class="tchip">${ico(k, 13, "#1e3a8a")}${esc((TK[k] || TK.otro).t)}</span>`).join("")}</span>
       <span class="sub"><span class="st ${st.k}">${esc(st.txt)}</span>${p.detalle ? " · " + esc(p.detalle.slice(0, 80)) + (p.detalle.length > 80 ? "…" : "") : ""}</span></button></li>`).join("")
-    || `<li style="padding:16px 2px;color:var(--mut)">Todavía no hay puntos cargados${ayFilter ? " de este tipo" : ""}. Si tu local o un vecino ofrece internet, carga o agua, ¡cargalo!</li>`;
+    || (!ayActualizado || ayError || ayCargando ? "" : `<li style="padding:16px 2px;color:var(--mut)">Todavía no hay puntos cargados${ayFilter ? " de este tipo" : ""}. Si tu local o un vecino ofrece internet, carga o agua, ¡cargalo!</li>`);
 }
 $("#ayFilter").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; ayFilter = b.dataset.f; renderAyuda(); });
 $("#ayList").addEventListener("click", (e) => {
@@ -2160,9 +2168,17 @@ if (!AYUDA_ON) {
   // los realtime de puntos se ignoran sin dibujar nada
 }
 async function loadPuntos() {
-  if (!AYUDA_ON) return;
-  try { const { puntos, votos } = await store.loadPuntos(); PUNTOS.clear(); VOTOS.clear(); puntos.forEach(addPunto); votos.forEach(addVoto); renderAyuda(); }
-  catch (e) { console.error(e); }
+  if (!AYUDA_ON || ayCargando) return;
+  ayCargando = true;
+  estadoAyuda();
+  if (!PUNTOS.size) $("#ayList").textContent = "";
+  try {
+    const { puntos, votos } = await store.loadPuntos();
+    PUNTOS.clear(); VOTOS.clear();
+    puntos.forEach(addPunto); votos.forEach(addVoto);
+    ayActualizado = new Date(); ayError = false;
+  } catch (e) { console.error(e); ayError = true; }
+  finally { ayCargando = false; estadoAyuda(); renderAyuda(); }
 }
 // formulario de punto
 const pt = { tipos: new Set(), lat: null, lng: null };

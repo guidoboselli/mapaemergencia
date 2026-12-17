@@ -98,6 +98,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
   const DEMO = !(C.SUPABASE_URL && C.SUPABASE_ANON_KEY);
   if (C.REPO_URL) document.getElementById("repo").href = C.REPO_URL;
   const $ = (s) => document.querySelector(s);
+  const horaPy = new Intl.DateTimeFormat("es-PY", { timeZone: "America/Asuncion", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const nf = (v) => (v == null ? "–" : Number(v).toLocaleString("es-PY"));
   const pf = (v, d = 1) => (v == null ? "–" : Number(v).toLocaleString("es-PY", { minimumFractionDigits: d, maximumFractionDigits: d }) + "%");
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -211,7 +212,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
       return t >= corte - 24 * 3600e3 && t <= corte;
     });
     if (cambiosAtrasados) {
-      const fecha = consultaAt ? " Última consulta correcta " + consultaAt.toLocaleString("es-PY") + "." : "";
+      const fecha = consultaAt ? " Última consulta correcta " + consultaAt.toLocaleString("es-PY", { timeZone: "America/Asuncion" }) + "." : "";
       h += `<p class="err" role="status">No se pudo actualizar el progreso.${fecha} Se reintentará automáticamente.</p>`;
     }
     if (CAMB.length) {
@@ -221,11 +222,17 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
       h += `<h2>Progreso · últimas 6 h</h2><p class="sub">Vecinos que actualizaron su reporte con buenas noticias · en 24 h: ${nf(k("luz", "volvio"))} recuperaron la luz y ${nf(k("luz", "se_corto"))} la perdieron</p>`;
       h += `<div class="kpis k4"><div class="kpi ok"><b>▲ ${nf(luzV)}</b><span>recuperaron la luz</span></div><div class="kpi ok"><b>▲ ${nf(aguaV)}</b><span>recuperaron el agua</span></div><div class="kpi ok"><b>${nf(arbL)}</b><span>árboles levantados</span></div><div class="kpi"><b>▼ ${nf(luzC)}</b><span>volvieron a perder la luz</span></div></div>`;
       // por hora: verde hacia arriba (volvió), rojo hacia abajo (se cortó)
-      const now = new Date(corte); now.setMinutes(0, 0, 0); const cols = [];
-      for (let i = 23; i >= 0; i--) {
-        const a = now.getTime() - i * 3600e3, b = a + 3600e3;
-        const inH = CAMB.filter((c) => { const t = Date.parse(c.created_at); return c.servicio === "luz" && t >= a && t < b; });
-        cols.push({ h: new Date(a).getHours(), up: inH.filter((c) => c.cambio === "volvio").length, dn: inH.filter((c) => c.cambio === "se_corto").length });
+      // Veinticuatro intervalos desde el mismo corte que el total, sin redondear la hora.
+      const inicio = corte - 24 * 3600e3;
+      const cols = Array.from({ length: 24 }, (_, i) => ({
+        h: horaPy.format(inicio + i * 3600e3), up: 0, dn: 0
+      }));
+      for (const c of CAMB) {
+        if (c.servicio !== "luz") continue;
+        // Solo el último intervalo incluye el instante final.
+        const col = cols[Math.min(23, Math.floor((Date.parse(c.created_at) - inicio) / 3600e3))];
+        if (c.cambio === "volvio") col.up++;
+        if (c.cambio === "se_corto") col.dn++;
       }
       const mx = Math.max(1, ...cols.map((c) => Math.max(c.up, c.dn))), W = 420, H = 150, mid = 70, bw = (W - 30) / 24;
       let g = `<line x1="24" x2="${W}" y1="${mid}" y2="${mid}" stroke="var(--line)"/>`;
@@ -236,7 +243,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
         if (i % 4 === 0) g += `<text x="${x + bw / 2}" y="${H - 4}" text-anchor="middle">${c.h}h</text>`;
       });
       g += `<text x="2" y="${mid - 48}">▲</text><text x="2" y="${mid + 56}">▼</text>`;
-      h += `<p class="sub" style="margin-top:12px">Luz por hora, últimas 24 h: verde = volvió · rojo = se cortó</p><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cambios de luz por hora">${g}</svg>`;
+      h += `<p class="sub" style="margin-top:12px">Luz por hora · últimas 24 h · hora de Paraguay. Verde = volvió · rojo = se cortó</p><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cambios de luz por hora">${g}</svg>`;
       const net = {};
       for (const c of CAMB) if (c.servicio === "luz" && NOMBRE[c.barrio_id] && Date.parse(c.created_at) >= c6) net[c.barrio_id] = (net[c.barrio_id] || 0) + (c.cambio === "volvio" ? 1 : -1);
       const top = Object.entries(net).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
@@ -331,7 +338,9 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
           if (rp.ok) { const t = ((await rp.json()) || {}).tecnico || {}; if (t.act_cambio != null) { CAMBIOS_TOT = t.act_cambio; MEJORAS_TOT = t.act_mejora != null ? t.act_mejora : null; totAt = Date.now(); } }
         } catch (e) {}
       }
-      last = D; actualizado = D.actualizado ? new Date(D.actualizado) : new Date();
+      const fechaInforme = D.actualizado ? new Date(D.actualizado) : new Date();
+      if (!Number.isFinite(fechaInforme.getTime())) throw new Error("Fecha de informe inválida");
+      last = D; actualizado = fechaInforme;
       render(D); $("#err").hidden = true; $("#dot").classList.toggle("off", cambiosAtrasados); reloj();
       if (cambiosAtrasados) reintento = setTimeout(cargar, 60000);
     } catch (e) {
@@ -343,8 +352,8 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
   function reloj() {
     if (!actualizado) return;
     const m = Math.max(0, Math.round((Date.now() - actualizado) / 60000));
-    const hm = actualizado.toLocaleTimeString("es-PY", { hour: "2-digit", minute: "2-digit", hour12: false });
-    $("#upd").textContent = `Actualizado ${m < 1 ? "recién" : m < 60 ? "hace " + m + " min" : "a las " + hm} · ${cambiosAtrasados ? "progreso pendiente de actualización" : "se actualiza solo"}${DEMO ? " · prueba" : ""}`;
+    const hm = horaPy.format(actualizado);
+    $("#upd").textContent = `Actualizado ${m < 1 ? "recién" : m < 60 ? "hace " + m + " min" : "a las " + hm + " (Paraguay)"} · ${cambiosAtrasados ? "progreso pendiente de actualización" : "se actualiza solo"}${DEMO ? " · prueba" : ""}`;
   }
   setInterval(reloj, 30000);
   setInterval(() => { if (document.visibilityState === "visible") cargar(); }, 5 * 60000);

@@ -167,6 +167,32 @@ const Demo = {
 };
 
 let sb = null, statsRapidas = true, cambiosRapidos = true, votosArbOff = false;
+// Primera página con total y mayor id. Las altas posteriores quedan para la siguiente consulta.
+async function leerPorId(tabla, columnas, desde, alRecibir, maximo = Infinity) {
+  const filas = [];
+  let anterior = null, total = null;
+  for (;;) {
+    let q = sb.from(tabla).select(columnas, anterior == null ? { count: "exact" } : {});
+    if (desde) q = q.gte("created_at", desde);
+    if (anterior != null) q = q.lt("id", anterior);
+    const { data, error, count } = await q.order("id", { ascending: false }).limit(1000);
+    if (error) throw error;
+    if (anterior == null) total = count ?? null;
+    if (total > maximo || filas.length + data.length > maximo) {
+      throw Object.assign(new Error("El historial supera el límite de descarga."), { excedeLimite: true });
+    }
+    if (!data.length) break;
+    const ultimo = data[data.length - 1].id;
+    if (ultimo == null || (anterior != null && ultimo >= anterior)) throw new Error("La lectura no avanzó.");
+    anterior = ultimo;
+    filas.push(...data);
+    if (alRecibir) alRecibir(filas.length);
+    if (total != null && filas.length >= total) break;
+  }
+  if (total != null && filas.length !== total) throw new Error("El total cambió durante la lectura.");
+  return filas;
+}
+
 const Supa = {
   async load() {
     const h = Math.max(24, view.hours); loadedH = h;   // v2.5: siempre 24 h, para el respaldo de los barrios sin datos recientes
@@ -229,20 +255,32 @@ const Supa = {
   async loadVotosArb(completo = false) {
     if (votosArbOff && !completo) return [];
     const since = new Date(Date.now() - 48 * 3600e3).toISOString();
+    // El rol público no lee el ID de los votos. Recorrerlos del más antiguo al más
+    // reciente para que los nuevos no desplacen las páginas ya descargadas.
     const out = [];
-    for (let from = 0; from < 20000; from += 1000) {
-      const { data, error } = await sb.from("arboles_votos").select(votosFoto ? "zona,sigue,device_id,created_at,foto" : "zona,sigue,device_id,created_at")
-        .gte("created_at", since).order("created_at", { ascending: false }).order("zona").order("device_id").order("sigue").range(from, from + 999);
+    let total = null, anterior = null;
+    for (;;) {
+      const from = out.length;
+      const columnas = "zona,sigue,device_id,created_at" + (votosFoto ? ",foto" : "");
+      const fin = total == null ? from + 999 : Math.min(from + 999, total - 1);
+      const { data, error, count } = await sb.from("arboles_votos").select(columnas, from ? {} : { count: "exact" })
+        .gte("created_at", since).order("created_at").order("zona").order("device_id").order("sigue").range(from, fin);
       if (error) {
         if (error.code === "42P01" || error.code === "PGRST205") { votosArbOff = true; if (completo) throw error; return []; }
-        if (votosFoto && error.code === "42703") { votosFoto = false; from -= 1000; continue; }   // base sin el parche 17
+        if (votosFoto && error.code === "42703") { votosFoto = false; continue; }
         throw error;
       }
+      if (!from) total = count ?? null;
+      if (!data.length) break;
+      const ultimo = data[data.length - 1];
+      if (anterior && anterior.created_at === ultimo.created_at && anterior.zona === ultimo.zona &&
+          anterior.device_id === ultimo.device_id && anterior.sigue === ultimo.sigue) throw new Error("La lectura de votos no avanzó.");
+      anterior = ultimo;
       out.push(...data);
-      if (data.length < 1000) break;
+      if (total != null && out.length >= total) break;
     }
-    if (completo && out.length >= 20000) throw new Error("No se pudo verificar el total de votos.");
-    return out;
+    if (total != null && out.length !== total) throw new Error("No se pudo verificar el total de votos.");
+    return out.reverse();
   },
   // reportes con árbol de 48 h: copia que arma la base cada 2 min (parche 18: filas cortas; si no está, formato de la v2.4)
   async loadArbR() {
@@ -258,19 +296,13 @@ const Supa = {
   // árboles marcados aparte: son pocos, se leen directo de la tabla
   async loadArbM(completo = false) {
     const since = new Date(Date.now() - 48 * 3600e3).toISOString();
-    const marcas = [];
-    for (let from = 0; from < 10000; from += 1000) {
-      const { data, error } = await sb.from("arboles").select("id,device_id,lat,lng,nivel,levantado,foto,created_at,barrio_id")
-        .gte("created_at", since).order("id").range(from, from + 999);
-      if (error) {
-        if (!completo && (error.code === "42P01" || error.code === "PGRST205")) return [];
-        throw error;
-      }
-      marcas.push(...data.map(arbDeMarca));
-      if (data.length < 1000) return marcas;
+    try {
+      const marcas = await leerPorId("arboles", "id,device_id,lat,lng,nivel,levantado,foto,created_at,barrio_id", since);
+      return marcas.reverse().map(arbDeMarca);
+    } catch (error) {
+      if (!completo && (error.code === "42P01" || error.code === "PGRST205")) return [];
+      throw error;
     }
-    if (completo) throw new Error("No se pudo verificar el total de marcas.");
-    return marcas;
   },
   async insertArbol(a) {
     let data, error;

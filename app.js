@@ -1443,7 +1443,7 @@ addEventListener("keydown", (e) => {
   if (e.key !== "Tab") return;
   const panel = $(".sheet.show, .nvbg:not([hidden])");
   if (!panel) return;
-  const controles = [...panel.querySelectorAll("button, a[href], input, select, textarea, [tabindex]")]
+  const controles = [...panel.querySelectorAll("button, a[href], input, select, textarea, summary, [tabindex]")]
     .filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && !el.closest("[inert]") &&
       el.getClientRects().length && getComputedStyle(el).visibility === "visible");
   const primero = controles[0], ultimo = controles[controles.length - 1];

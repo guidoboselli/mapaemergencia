@@ -1562,10 +1562,13 @@ $("#rtabs").addEventListener("click", (e) => {
 });
 if (!ARBOL_ON) $("#rtabs").remove();
 // árboles: cada celular marca todos los que quiera (tabla «arboles», parche 17)
+let enviandoArbol = false;
+const datosArbolParaEnviar = () => ({ ...aF });
 const aF = { lat: null, lng: null, acc: null, n: null, foto: null };
 const PICK_ARB = { sheet: "#sheetReport", done: (c) => { aF.lat = c.lat; aF.lng = c.lng; aF.acc = null; paintArb(); } };
 function abrirArbolForm() { resetArbForm(); setTab("arb"); openSheet("#sheetReport"); aGps(); }
 function resetArbForm() {
+  if (enviandoArbol) return;
   Object.assign(aF, { lat: null, lng: null, acc: null, n: null, foto: null });
   fotoArbol.quitar(); $("#aDone").hidden = true; $("#arbForm").hidden = false; $("#aErr").textContent = "";
   paintArb();
@@ -1601,9 +1604,16 @@ $("#aEst").addEventListener("click", (e) => { const b = e.target.closest("[data-
 const fotoArbol = prepararFoto("aFoto", aF, $("#aSend"), "Sacar o elegir foto");
 $("#aSend").addEventListener("click", async () => {
   const err = $("#aErr"), b = $("#aSend");
+  // Conservar la foto y el estado del mismo envío aunque se reabra la ficha.
+  const aF = datosArbolParaEnviar();
   if (aF.lat == null) return (err.textContent = "Marcá dónde está el árbol (GPS o en el mapa).");
   if (aF.n == null) return (err.textContent = "Elegí cómo está el árbol.");
-  err.textContent = ""; b.disabled = true; fotoArbol.bloquear(true);
+  if (enviandoArbol) return;
+  const controles = $$("#arbForm button:not(:disabled)");
+  enviandoArbol = true;
+  controles.forEach(el => el.disabled = true);
+  $("#arbForm").setAttribute("aria-busy", "true");
+  err.textContent = ""; fotoArbol.bloquear(true);
   try {
     let foto = null;
     if (aF.foto) { b.textContent = "Subiendo foto…"; try { foto = await subirFoto(aF.foto); } catch (x) { console.error(x); throw new Error("No se pudo subir la foto. Probá de nuevo, o quitala y enviá sin foto."); } }
@@ -1616,7 +1626,12 @@ $("#aSend").addEventListener("click", async () => {
     $("#aDoneH").textContent = aF.n === 0 ? "Registrado como despejado" : "Árbol marcado";
     $("#aDoneP").textContent = `Ya se ve en el mapa. Hoy marcaste ${k} ${k === 1 ? "árbol" : "árboles"} desde este celular.` + (aF.n === 0 ? " Gracias por el trabajo." : "");
   } catch (x) { err.textContent = x.message || "No se pudo guardar. Probá de nuevo."; }
-  finally { fotoArbol.bloquear(false); b.disabled = false; paintArb(); }
+  finally {
+    enviandoArbol = false;
+    controles.forEach(el => el.disabled = false);
+    $("#arbForm").removeAttribute("aria-busy");
+    fotoArbol.bloquear(false); paintArb();
+  }
 });
 $("#aOtro").addEventListener("click", () => { resetArbForm(); aGps(); });
 

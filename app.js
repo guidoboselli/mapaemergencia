@@ -1074,12 +1074,17 @@ function arbFiltrar(todas) {
     return true;
   });
 }
+// El autor ve su propia marca en el mapa. La lista, la ruta y su CSV respetan
+// el filtro de confirmación incluso si la marca es de quien arma el recorrido.
+function arbolesDeLista(todas) {
+  return arbFiltrar(todas).filter(c => AF.lev ? c.levantado : !c.levantado && (c.conf || AF.sc));
+}
 function renderArbBar() {
   const el = $("#arbBar"); if (!el) return;
   const antes = el.hidden; el.hidden = !arbOn;
   if (!arbOn) { if (!antes) layout(); return; }
   const todas = arbolCells(), hOk = (c) => Date.now() - c.act <= AF.h * 3600e3;
-  const pend = todas.filter((c) => !c.levantado && hOk(c) && (AF.sc || c.conf || c.mio)), sinc = todas.filter((c) => !c.levantado && hOk(c) && !c.conf && !c.mio).length, lista = arbFiltrar(todas).filter((c) => (AF.lev ? c.levantado : !c.levantado));
+  const pend = todas.filter((c) => !c.levantado && hOk(c) && (AF.sc || c.conf || c.mio)), sinc = todas.filter((c) => !c.levantado && hOk(c) && !c.conf).length, lista = arbolesDeLista(todas);
   const sl = el.scrollLeft;
   el.innerHTML = `<button class="add" id="abAdd">＋ Marcar árbol</button><button class="lst" id="abRuta">Lista (${fmt(lista.length)}) ›</button><button id="abYo">📍 Cerca mío</button><select id="abH" aria-label="Antigüedad">${[6, 12, 24, 48].map((h) => `<option value="${h}"${AF.h === h ? " selected" : ""}>Últimas ${h} h</option>`).join("")}</select>` +
     [["c", "⚡ Cables", ARB_COL[4]], ["r", "Corta el paso", ARB_COL[3]], ["a", "Carril", ARB_COL[2]], ["v", "Vereda o paseo", ARB_COL[1]]].map(([k, t, col]) => `<button data-af="${k}" aria-pressed="${AF.niv.has(k)}"><i style="background:${col}"></i>${t} ${fmt(pend.filter((c) => nivDe(c) === k).length)}</button>`).join("") +
@@ -1163,7 +1168,7 @@ function openRuta() {
 }
 function rutaItems() {
   const ctr = map.getCenter(), pos = RUTA_POS || [ctr.lat, ctr.lng];
-  const it = arbFiltrar(arbolCells()).filter((c) => (AF.lev ? c.levantado : !c.levantado)).map((c) => ({ c, d: distM(pos, [c.lat, c.lng]), b: BY_ID[c.barrio_id] ? nomB(BY_ID[c.barrio_id]) : "" }));
+  const it = arbolesDeLista(arbolCells()).map((c) => ({ c, d: distM(pos, [c.lat, c.lng]), b: BY_ID[c.barrio_id] ? nomB(BY_ID[c.barrio_id]) : "" }));
   if (RUTA_ORD === "prio" && CALLES) { for (const x of it) x.p = prioridad(x.c); it.sort((a, b) => a.p - b.p || (b.c.conf - a.c.conf) || a.d - b.d); }
   else if (RUTA_ORD === "cerca" || RUTA_ORD === "prio") it.sort((a, b) => a.d - b.d);
   else if (RUTA_ORD === "rec") it.sort((a, b) => (b.c.levantado ? b.c.ultLev : b.c.act) - (a.c.levantado ? a.c.ultLev : a.c.act));

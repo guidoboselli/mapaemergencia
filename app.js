@@ -862,6 +862,7 @@ let ARB_MEMO = null;
 function arbolCells() {
   if (ARB_MEMO && ARB_MEMO.v === ARB_VER && Date.now() - ARB_MEMO.t < 60000) return ARB_MEMO.out;
   const { rs, ms } = arbolFuente(), yo = MI_DEV();
+  const casa = rs.find(p => p.dev === yo);
   const RE = 50, RA = 100, CEL = 200, mLa = 111320, mLn = 111320 * Math.cos(-25.3 * Math.PI / 180);
   const dist = (a, b) => Math.hypot((a.la - b.la) * mLa, (a.ln - b.ln) * mLn);
   const idx = new Map(), hk = (la, ln) => [Math.floor(la * mLa / CEL), Math.floor(ln * mLn / CEL)];
@@ -877,6 +878,7 @@ function arbolCells() {
     return c;
   };
   const sumar = (c, p) => {
+    if (p === casa) c.reporteCasa = p;
     c.devs.add(p.dev); if (p.dev === yo) c.mio = true; c.ks.add(zonaDe(p.la, p.ln));
     // el estado es el del reporte más reciente: si un árbol pasó de cortar la calle a ocupar un carril, se ve así
     c.lv[p.nivel]++; if (tsOf(p) >= c.ultT) { c.ultT = tsOf(p); c.max = p.nivel; } if (p.nivel >= 3) c.grave++;
@@ -1029,6 +1031,7 @@ document.addEventListener("click", async (e) => {
   if (punto) {
     const c = arbolCells().find(x => x.k === punto.dataset.precisar);
     if (!c) return avisoArb(AVISO_ZONA);
+    if ($("#arbForm").getAttribute("aria-busy") === "true") return avisoArb("Esperá a que termine el envío del árbol.");
     map.closePopup(); resetArbForm(); setTab("arb");
     startPick(c.lat, c.lng, "Confirmá el punto del árbol que querés actualizar.", PICK_ARB);
     return;
@@ -1949,7 +1952,7 @@ $("#qg").addEventListener("click", async (e) => {
 /* ---------- aviso: «¿cambió algo en tu zona?» ---------- */
 // Se muestra cada vez que volvés a entrar, si vecinos de tu barrio reportan algo distinto a tu último estado,
 // o si tu reporte tiene más de 1 h.
-let nudgeShownFor = "", reingresoPendiente = true;
+let nudgeShownFor = "", reingresoPendiente = true, casaAviso = null;
 const esperaAviso = () => 24;   // v2.5: «¿Cambió algo?» una vez por día como máximo (antes cada 4 h o 12 h)
 // Avisos espaciados: como mucho uno por visita y al menos 30 min entre cualquier aviso («Ayudanos…» o «¿Cambió algo?»)
 const AVISO_GAP = 30 * 60000;
@@ -1976,7 +1979,7 @@ function nudgeCheck() {
   if (arb === "espera") return;
   if (arb) {
     const fb = arb.barrio_id && BY_ID[arb.barrio_id];
-    return mostrarNudge({ id: "arb" + arb.k, z: arb.k, t: `¿Ya levantaron el árbol que marcaste${fb ? " en " + nomB(fb) : ""}? Tu respuesta ayuda a las cuadrillas a ir donde todavía hace falta.`, yes: ["arbLev", "Ya no está"], no: ["arbSigue", "Sigue ahí"] }, "");
+    return mostrarNudge({ id: "arb" + arb.k, z: arb.k, casa: arb.reporteCasa, t: `¿Ya levantaron el árbol que marcaste${fb ? " en " + nomB(fb) : ""}? Tu respuesta ayuda a las cuadrillas a ir donde todavía hace falta.`, yes: ["arbLev", "Ya no está"], no: ["arbSigue", "Sigue ahí"] }, "");
   }
   const mine = ls.get("sb_mine", null);
   if (!mine) return;
@@ -2006,12 +2009,23 @@ function nudgeCheck() {
 function mostrarNudge(n, marca) {
   if (nudgeShownFor === n.id + marca) return;
   nudgeShownFor = n.id + marca; ls.set("sb_ult_aviso", Date.now()); ls.set("sb_nudge_dia", hoyAviso());
+  casaAviso = n.casa || null;
   $("#nudge").dataset.z = n.z || "";
   $("#nudgeTxt").textContent = n.t;
   $("#nudgeYes").textContent = n.yes[1]; $("#nudgeYes").dataset.k = n.yes[0];
   $("#nudgeNo").textContent = n.no[1]; $("#nudgeNo").dataset.k = n.no[0];
   $("#nudgeMsg").textContent = "";
   $("#nudge").classList.add("show");
+}
+// Una marca independiente y el árbol de casa pueden pertenecer al mismo vecino.
+function mismoArbolDeCasa(original) {
+  if (!original || (typeof enviando !== "undefined" && enviando) || ls.get("sb_pending", null) || ls.get("sb_rechazado", null)) return false;
+  const mio = ls.get("sb_mine", null);
+  if (!mio || mio.device_id !== deviceId || !(mio.arbol > 0)) return false;
+  const actual = arbDeReporte(mio);
+  return actual.dev === original.dev && tsOf(actual) === tsOf(original) &&
+    actual.la === original.la && actual.ln === original.ln && actual.ex === original.ex &&
+    actual.nivel === original.nivel && actual.foto === original.foto;
 }
 function nudgeClose(off) { $("#nudge").classList.remove("show"); if (off) ls.set("sb_nudge_off", Date.now()); }
 $("#nudgeX").addEventListener("click", () => nudgeClose(true));
@@ -2022,16 +2036,15 @@ $("#nudge").addEventListener("click", async (e) => {
   if (k === "arbolForm") { nudgeClose(false); resetForm(); openSheet("#sheetReport"); irAPreguntaArbol(); return; }
   $$("#nudge button[data-k]").forEach((x) => (x.disabled = true));
   if (k === "arbLev" || k === "arbSigue") {   // v2.5: respuesta sobre el árbol que marcaste
-    const z = $("#nudge").dataset.z, sigue = k === "arbSigue";
+    const z = $("#nudge").dataset.z, sigue = k === "arbSigue", original = casaAviso;
     try {
       if (!zonaVotable(z)) { nudgeClose(false); return avisoArb(AVISO_ZONA); }
       const row = await store.insertVotoArb({ device_id: deviceId, zona: z, sigue });
       VARB.push({ ...row, device_id: deviceId }); ARB_VER++;
       const yv = ls.get("sb_varb", {}); yv[z] = Date.now(); ls.set("sb_varb", yv);
-      // si el árbol era el de tu reporte de casa, el reporte también deja de marcarlo
-      const mine = ls.get("sb_mine", null);
-      if (!sigue && mine && mine.arbol > 0) await quickSend("arbol0").catch(() => {});
-      $("#nudgeMsg").textContent = sigue ? "Gracias, queda confirmado que sigue ahí." : "¡Gracias! Lo anotamos como despejado.";
+      // Verificar de nuevo tras la espera para no pisar otra respuesta, incluso desde otra pestaña.
+      if (!sigue && mismoArbolDeCasa(original)) await quickSend("arbol0").catch(() => {});
+      $("#nudgeMsg").textContent = sigue ? "¡Gracias! Anotamos que sigue ahí." : "¡Gracias! Anotamos tu aviso de despeje.";
       arbRefresh(); renderList(); setTimeout(() => nudgeClose(false), 2200);
     } catch (er) { $("#nudgeMsg").textContent = er.message || "No se pudo enviar."; }
     finally { $$("#nudge button[data-k]").forEach((x) => (x.disabled = false)); }

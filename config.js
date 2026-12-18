@@ -2,7 +2,7 @@
 //  CONFIGURACIÓN — es el único archivo que tenés que editar
 // ============================================================
 //
-//  Mientras SUPABASE_URL esté vacío, la app funciona en MODO PRUEBA:
+//  MODO PRUEBA en localhost: dejá SUPABASE_URL vacío y agregá DEMO: true a CONFIG.
 //  los reportes se guardan solo en tu navegador y nadie más los ve.
 //
 //  Para activarla de verdad: pegá acá los datos de tu proyecto de Supabase

@@ -56,8 +56,18 @@ window.CONFIG = {
   // aviso que aparece como mucho UNA vez por día en cada celular, al entrar (AVISO_NUEVO: null para apagarlo)
   // v2.5: apagado. Desde ahora el único aviso del día es la pregunta personal («¿Ya levantaron el árbol que marcaste?»,
   // «¿Ya volvió la luz?» o «¿Cambió algo?»). Para volver a prenderlo, poné un objeto como el de antes (ver CHANGELOG v2.4.2).
-  AVISO_NUEVO: null,
+  // v2.6: el mapa pasa a modo archivo. Abre en «Histórico por día», sin el contador de horas del corte
+  // y sin la opción «Desde el corte general» al reportar. Para volver al modo emergencia: ARCHIVO: false
+  ARCHIVO: true,
+  AVISO_NUEVO: {
+    id: "archivo-2612",
+    titulo: "El mapa pasa a modo histórico",
+    texto: "La luz volvió a casi toda la ciudad. Gracias a los miles de vecinos que reportaron, este mapa queda como registro de la tormenta del 8 de diciembre.",
+    puntos: ["Mové el día abajo del mapa para ver cómo se fue recuperando cada barrio.", "Si algo vuelve a fallar en tu casa, podés seguir reportando."],
+    solo_ok: true, boton: "Ver el histórico"
+  },
   NOVEDADES: [
+    { fecha: "18/12 · 12 h", titulo: "El mapa pasa a modo histórico", texto: "Con la luz de vuelta en casi toda la ciudad, el mapa abre en «Histórico por día»: un deslizador muestra cómo estaba cada barrio al cierre de cada día desde el 9/12. Se puede seguir reportando, y los datos abiertos siguen disponibles para descargar." },
     { fecha: "15/12 · 13 h", titulo: "Avenidas casi libres: ahora vamos por las cuadras", texto: "En las avenidas ya casi no quedan árboles que bloqueen. Si marcaste un árbol, el mapa te va a preguntar si ya lo levantaron: con un toque nos ayudás a que las cuadrillas vayan donde todavía hace falta. En Árboles → Lista, el orden «Prioridad» pone primero avenidas y colectoras." },
     { fecha: "13/12 · 18 h", titulo: "Marcá todos los árboles caídos que veas", texto: "Ahora cada persona puede marcar todos los árboles caídos que vea, con GPS y foto, y avisar cuando ya los despejaron. En la capa Árboles hay filtros por urgencia y una lista de los más cercanos." },
     { fecha: "13/12 · 13 h", titulo: "Si te volvió la luz, actualizá", texto: "Si te volvió la luz, actualizá tu reporte: cada actualización pinta tu barrio de verde. En el Resumen ahora se ve cuántos vecinos ya la recuperaron, con botones para actualizar y para pedirles a tus vecinos que también lo hagan." },

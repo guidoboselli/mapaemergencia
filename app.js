@@ -36,7 +36,7 @@ const CORTE = C.CORTE_INICIO ? new Date(C.CORTE_INICIO) : null;
 const DESDE = [
   { k: "corte", t: "Desde el corte general" + (C.CORTE_ETIQUETA ? " (" + C.CORTE_ETIQUETA + ")" : ""), h: () => (CORTE ? (Date.now() - CORTE) / 3.6e6 : null) },
   { k: "recorte", t: "Volvió y se cortó otra vez" }
-];
+].filter((d) => !(C.ARCHIVO && d.k === "corte"));   // v2.6: en modo archivo el corte general ya terminó
 const hoursSince = (iso) => (Date.now() - new Date(iso).getTime()) / 3.6e6;
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -168,6 +168,15 @@ const Demo = {
   },
   async insertVotoArb(v) { const row = { ...v, created_at: new Date().toISOString() }; ls.set("sb_demo_arbv", [...ls.get("sb_demo_arbv", []), row]); return row; },
   async loadCambios() { return computeCambios(this.all()); },
+  async historico() {   // v2.6: días de prueba con la ciudad recuperándose
+    const out = [], ids = FEATS.map((f) => f.properties.id);
+    for (let i = 0; i < 10; i++) {
+      const d = new Date(Date.UTC(2026, 11, 9 + i)).toISOString().slice(0, 10), b = {}, sev = Math.max(0.03, 0.9 - i * 0.1);
+      for (const id of ids) if (Math.random() < 0.85 - i * 0.04) { const k = 3 + Math.floor(Math.random() * 20); b[id] = [k, Math.round(100 * Math.min(1, sev * (0.5 + Math.random()))), Math.round(60 * sev * Math.random()), Math.round(40 * sev * Math.random())]; }
+      out.push({ d, n: 900 - i * 70, luz: Math.round(100 * (1 - sev * 0.7)), b });
+    }
+    return out;
+  },
   async stats() {
     const all = this.all(), h = Date.now() - 3600e3;
     const dev = new Map(); for (const r of all.slice().sort((a, b) => (a.created_at < b.created_at ? -1 : 1))) { const d = dev.get(r.device_id) || {}; if (!r.luz && !d.corte) d.corte = r.created_at; d.last = r; dev.set(r.device_id, d); }
@@ -301,6 +310,10 @@ const Supa = {
     }
     const { data, error } = await sb.from("estadisticas").select("*").single(); if (error) throw error; return data;
   },
+  async historico() {   // v2.6: estado de cada barrio al cierre de cada día (parche 21)
+    const { data, error } = await sb.rpc("historico");
+    if (error) throw error; return Array.isArray(data) ? data : [];
+  },
   async loadNuevos(sinceIso) {
     const { data, error } = await sb.from("reportes").select(RCOLS)
       .gt("created_at", sinceIso).order("created_at", { ascending: true }).limit(1000);
@@ -322,7 +335,7 @@ const store = DEMO ? Demo : Supa;
 if (!DEMO) sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
 
 /* ---------- estado de la vista ---------- */
-const view = { mode: "general", op: "", hours: 12, pts: false, bar: true, ay: false, sort: "crit", col: "" };
+const view = { hist: null, mode: "general", op: "", hours: 12, pts: false, bar: true, ay: false, sort: "crit", col: "" };
 // capas que el vecino prendió o apagó (se recuerdan en este equipo)
 var CAPAS = (() => { try { return JSON.parse(localStorage.getItem("sb_capas")) || {}; } catch (e) { return {}; } })();
 if (typeof CAPAS.bar === "boolean") view.bar = CAPAS.bar;
@@ -362,8 +375,9 @@ async function pollNuevos() {
   finally { polling = false; }
 }
 let STATS = null;
-const perTxt = () => (view.hours < 1 ? "los últimos " + Math.round(view.hours * 60) + " min" : view.hours === 1 ? "la última hora" : "las últimas " + view.hours + " h");
-const perShort = () => (view.hours < 1 ? Math.round(view.hours * 60) + " min" : view.hours + " h");
+const HFECHA = (i) => { const d = HIST && HIST[i]; return d ? d.d.slice(8, 10) + "/" + d.d.slice(5, 7) : ""; };
+const perTxt = () => (view.hist != null ? "el " + HFECHA(view.hist) : view.hours < 1 ? "los últimos " + Math.round(view.hours * 60) + " min" : view.hours === 1 ? "la última hora" : "las últimas " + view.hours + " h");
+const perShort = () => (view.hist != null ? HFECHA(view.hist) : view.hours < 1 ? Math.round(view.hours * 60) + " min" : view.hours + " h");
 const fmt = (n) => Number(n || 0).toLocaleString("es-PY");
 function renderLive() {
   try { renderAvisos(); } catch (e) {}
@@ -377,6 +391,7 @@ function renderLive() {
 }
 async function loadStats() { try { STATS = await store.stats(); renderLive(); renderStatsBox(); if (typeof renderArbRes === "function") renderArbRes(); } catch (e) { console.error(e); } }
 function current() {
+  if (view.hist != null) return [];   // v2.6: el histórico usa el resumen por día, no los reportes sueltos
   const cut = Date.now() - view.hours * 3600e3;
   const all = [];
   for (const r of reports.values()) if (r._ts >= cut) all.push(r);
@@ -387,6 +402,15 @@ function current() {
 function aggregate(all = current()) {
   const A = {};
   for (const f of FEATS) A[f.properties.id] = { n: 0, luz0: 0, agua0: 0, sen0: 0, sen1: 0, rec: 0, desdeCorte: 0, ops: {}, last: null };
+  if (view.hist != null) {   // v2.6: histórico por día · [vecinos, % sin luz, % sin agua, % sin señal]
+    const D = HIST && HIST[view.hist];
+    if (D) for (const id in D.b) {
+      const a = A[id], [n, l, g, x] = D.b[id]; if (!a) continue;
+      Object.assign(a, { n, luz0: Math.round((n * l) / 100), agua0: Math.round((n * g) / 100), sen0: Math.round((n * x) / 100), hist: true });
+    }
+    for (const id in A) { const a = A[id]; a.sen = a.n ? a.sen0 / a.n : 0; a.crit = a.n ? (0.5 * a.luz0 + 0.35 * a.agua0) / a.n + 0.15 * a.sen : 0; }
+    return A;
+  }
   const sumar = (a, r) => {
     a.n++;
     if (!r.luz) { a.luz0++; if (r.recorte) a.rec++; else if (r.sin_luz_desde) a.desdeCorte++; }
@@ -550,7 +574,7 @@ function popupHtml(f) {
   const cifras = a.n ? `<div class="pts">${cifra("Luz", a.n - a.luz0, a.n, "con luz")}${cifra("Agua", a.n - a.agua0, a.n, "con agua")}${cifra(op ? esc(op) : "Señal", sl[2], sn, sl[1] ? `buena · ${sl[1]} va y viene` : "buena")}</div>` : "";
   // líneas cortas: cambios de luz y árboles
   const cut = Date.now() - view.hours * 3600e3;
-  const cb = CAMBIOS.filter((c) => c.barrio_id === f.properties.id && c.servicio === "luz" && new Date(c.created_at).getTime() >= cut);
+  const cb = view.hist != null ? [] : CAMBIOS.filter((c) => c.barrio_id === f.properties.id && c.servicio === "luz" && new Date(c.created_at).getTime() >= cut);
   const v1 = cb.filter((c) => c.cambio === "volvio").length, v0 = cb.length - v1;
   const ab = ARBOL_ON ? arbolPorBarrio()[f.properties.id] : null;
   const lineas = (v1 || v0 ? `<div class="ln"><span style="color:#1f9d55">▲ ${v1} volvió la luz</span> · <span style="color:#d7263d">▼ ${v0} se cortó</span> <span class="mu">(${perShort()})</span></div>` : "") +
@@ -561,7 +585,7 @@ function popupHtml(f) {
   const mas = a.n ? `<details class="mas"><summary>Más detalle</summary><table>
     ${fila("Sin luz", `${a.luz0} de ${a.n}`)}${fila("Sin agua", `${a.agua0} de ${a.n}`)}${fila("Sin señal", `${a.sen0} de ${a.n}`)}${fila("Señal va y viene", `${a.sen1} de ${a.n}`)}
     ${a.desdeCorte ? fila("Sin luz desde el corte", `${a.desdeCorte} vecino${a.desdeCorte > 1 ? "s" : ""}`) : ""}${a.rec ? fila("Volvió y se cortó otra vez", `${a.rec} vecino${a.rec > 1 ? "s" : ""}`) : ""}${opRows}</table>${view.mode === "general" ? `<div class="mu" style="font-size:12px;margin-top:4px">Estado general: combina luz (50%), agua (35%) y señal (15%).</div>` : ""}</details>` : "";
-  const meta = `${op ? esc(op) + ": " : ""}${n ? n + " reporte" + (n > 1 ? "s" : "") + " · último " + ago(detalle.last) : "Sin reportes en " + perTxt()}${n && n < MIN ? " · pocos datos" : ""}${v != null && a.resp ? " · sin reportes recientes: se muestran las últimas 24 h" : v != null && frescura(a) === 2 ? " · dato de hace más de 3 h" : ""}`;
+  const meta = view.hist != null ? (a.n ? `${a.n} vecinos · cómo estaba al cierre del ${HFECHA(view.hist)}` : `Sin datos suficientes el ${HFECHA(view.hist)}`) : `${op ? esc(op) + ": " : ""}${n ? n + " reporte" + (n > 1 ? "s" : "") + " · último " + ago(detalle.last) : "Sin reportes en " + perTxt()}${n && n < MIN ? " · pocos datos" : ""}${v != null && a.resp ? " · sin reportes recientes: se muestran las últimas 24 h" : v != null && frescura(a) === 2 ? " · dato de hace más de 3 h" : ""}`;
   return `<div class="pp"><div class="ph"><h3>${esc(nomB(f))}</h3>${est ? `<span class="est" style="background:${est[1]}${est[1] === COL.mid ? ";color:#1b1f24" : ""}">${est[0]}</span>` : ""}</div>
     <div class="m">${meta}</div>${cifras}${lineas}${mas}</div>`;
 }
@@ -584,6 +608,7 @@ map.on("popupclose", (e) => { if (e.popup === popupB) { popupFeat = null; popupB
 const FRESCO = [1, 0.62, 0.36];
 function frescura(a) {
   const last = view.mode === "senal" && view.op ? a?.ops[view.op]?.last : a?.last;
+  if (a?.hist) return 0;
   if (!last) return 0;
   if (a.resp) return 2;   // dato de respaldo (últimas 24 h): siempre tenue
   const h = (Date.now() - Date.parse(last)) / 3600e3;
@@ -608,7 +633,7 @@ function legendFull() {
   const r = view.mode === "general"
     ? [["bad", "Crítico"], ["mid", "Complicado"], ["ok", "Mayormente bien"]]
     : [["bad", "60% o más"], ["mid", "30 a 59%"], ["ok", "Menos de 30%"]];
-  const est = view.bar || view.pts ? `<b>${esc(t)}</b>${r.map(([c, l]) => `<div><i style="background:${COL[c]}"></i>${l}</div>`).join("")}<div><i style="background:${COL.nd}"></i>Menos de ${MIN} reportes</div>${view.bar ? `<div class="frl"><span>${FRESCO.map((o) => `<i style="background:${COL.mid};opacity:${o}"></i>`).join("")}</span>Más fuerte = más reciente</div><small class="frs">${view.hours >= 12 ? "Fuerte: últimas 3 h · tenue: más de 8 h o de ayer" : "Fuerte: última hora · tenue: más de 3 h"}</small>` : ""}` : "";
+  const est = view.bar || view.pts ? `<b>${esc(t)}</b>${r.map(([c, l]) => `<div><i style="background:${COL[c]}"></i>${l}</div>`).join("")}<div><i style="background:${COL.nd}"></i>Menos de ${MIN} reportes</div>${view.bar && view.hist == null ? `<div class="frl"><span>${FRESCO.map((o) => `<i style="background:${COL.mid};opacity:${o}"></i>`).join("")}</span>Más fuerte = más reciente</div><small class="frs">${view.hours >= 12 ? "Fuerte: últimas 3 h · tenue: más de 8 h o de ayer" : "Fuerte: última hora · tenue: más de 3 h"}</small>` : ""}` : "";
   const arb = typeof arbOn !== "undefined" && arbOn
     ? `<b${est ? ' style="margin-top:6px"' : ""}>Árboles caídos</b>${[[1, "Vereda o paseo central"], [2, "Ocupa un carril"], [3, "Corta el paso"], [4, "Sobre cables ⚡"]].map(([v, l]) => `<div><i class="ar" style="border-color:${ARB_COL[v]}"></i>${l}</div>`).join("")}` : "";
   return est + arb;
@@ -627,7 +652,7 @@ function renderLegend() {
   const it = (bg, l) => `<span><i style="background:${bg}"></i>${l}</span>`;
   const est = view.bar || view.pts
     ? `<div class="l1">${t ? `<b>${esc(t)}</b>` : ""}${r.map(([c, l]) => it(COL[c], l)).join("")}</div>` +
-      `<div class="l2">${it(COL.nd, "Pocos datos")}${view.bar ? `<span><span class="fr">${FRESCO.map((o) => `<i style="background:${COL.mid};opacity:${o}"></i>`).join("")}</span>Más fuerte = más reciente</span>` : ""}</div>`
+      `<div class="l2">${it(COL.nd, "Pocos datos")}${view.bar && view.hist == null ? `<span><span class="fr">${FRESCO.map((o) => `<i style="background:${COL.mid};opacity:${o}"></i>`).join("")}</span>Más fuerte = más reciente</span>` : ""}</div>`
     : "";
   const arb = typeof arbOn !== "undefined" && arbOn
     ? `<div class="l1"><b>Árboles</b>${[[1, "Vereda o paseo"], [2, "Carril"], [3, "Corta paso"], [4, "Cables"]].map(([v, l]) => `<span><i class="ar" style="border-color:${ARB_COL[v]}"></i>${l}</span>`).join("")}</div>` : "";
@@ -1376,7 +1401,7 @@ function leerVistaCompartida() {
   const p = new URLSearchParams(location.hash.slice(VISTA_HASH.length));
   const servicio = p.get("servicio"), op = p.get("operadora"), h = p.get("horas");
   const mode = $$("[data-mode]").some((b) => b.dataset.mode === servicio) ? servicio : "general";
-  const hours = [...$("#win").options].some((o) => o.value === h) ? Number(h) : 12;
+  const hours = h !== "hist" && [...$("#win").options].some((o) => o.value === h) ? Number(h) : 12;
   const id = p.get("barrio");
   const barrio = Object.hasOwn(BY_ID, id) ? BY_ID[id] : null;
   return { mode, op: mode === "senal" && OPS.includes(op) ? op : "", hours, barrio };
@@ -1402,6 +1427,36 @@ function onPickBarrio(e) {
 $("#rk").addEventListener("click", onPickBarrio);
 $("#rkNd").addEventListener("click", onPickBarrio);
 $("#q").addEventListener("input", renderRanking);
+
+/* ---------- v2.6: histórico por día ---------- */
+// en modo archivo el mapa abre directo en el histórico (salvo un link compartido con otra vista)
+setTimeout(() => { if (C.ARCHIVO && !location.hash.startsWith(VISTA_HASH)) abrirHist(); }, 0);
+let HIST = null;
+async function abrirHist() {
+  const bar = $("#histBar");
+  if (!HIST) {
+    bar.hidden = false; $("#histTxt").textContent = "Cargando el histórico…";
+    try { HIST = await store.historico(); } catch (e) { console.error(e); HIST = []; }
+    if (!HIST.length) { $("#histTxt").textContent = "El histórico no está disponible por ahora."; return; }
+    const r = $("#histR"); r.max = HIST.length - 1;
+    r.addEventListener("input", () => { view.hist = +r.value; pintarHist(); });
+    $("#histP").addEventListener("click", () => { r.value = Math.max(0, +r.value - 1); r.dispatchEvent(new Event("input")); });
+    $("#histN").addEventListener("click", () => { r.value = Math.min(HIST.length - 1, +r.value + 1); r.dispatchEvent(new Event("input")); });
+  }
+  if (!HIST.length) return;
+  // arranca en el último día con datos en buena parte de los barrios
+  const cnt = HIST.map((d) => Object.keys(d.b || {}).length), mx = Math.max(...cnt);
+  let i = HIST.length - 1; while (i > 0 && cnt[i] < mx * 0.4) i--;
+  if (view.hist == null) view.hist = i;
+  $("#histR").value = view.hist; bar.hidden = false; $("#win").value = "hist";
+  pintarHist();
+}
+function pintarHist() {
+  const D = HIST[view.hist];
+  $("#histTxt").innerHTML = `<b>${esc(HFECHA(view.hist))}</b> · ${D.luz != null ? D.luz + "% con luz · " : ""}${fmt(D.n)} vecinos`;
+  $("#histP").disabled = view.hist <= 0; $("#histN").disabled = view.hist >= HIST.length - 1;
+  render(false); renderPeriodo && renderPeriodo();
+}
 
 let rt = null;
 function scheduleRender() { clearTimeout(rt); rt = setTimeout(render, 250); }
@@ -1440,6 +1495,8 @@ $("#ops").addEventListener("click", (e) => {
   render(false);
 });
 $("#win").addEventListener("change", (e) => {
+  if (e.target.value === "hist") { abrirHist(); return; }
+  view.hist = null; $("#histBar").hidden = true;
   view.hours = parseFloat(e.target.value) || 12;
   // si se pide un período más largo que lo descargado, se trae lo que falta
   if (!DEMO && view.hours > loadedH) load();
@@ -1684,7 +1741,7 @@ $("#aOtro").addEventListener("click", () => { resetArbForm(); aGps(); });
   const bg = document.createElement("div"); bg.className = "nvbg"; bg.hidden = true;
   bg.innerHTML = `<div class="nvc" role="dialog" aria-modal="true" aria-labelledby="nvT"><span class="tg">NOVEDADES</span><h2 id="nvT">${esc(A.titulo)}</h2><p>${esc(A.texto)}</p>
     ${(A.puntos || []).length ? `<ul>${A.puntos.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
-    <div class="bt"><button class="btn primary" data-nv="casa">Actualizar mi reporte</button>${ARBOL_ON ? `<button class="btn ghost" data-nv="marcar">Marcar un árbol caído</button>` : ""}<button class="btn ghost" data-nv="ok">Ahora no</button></div></div>`;
+    <div class="bt">${A.solo_ok ? `<button class="btn primary" data-nv="ok">${esc(A.boton || "Entendido")}</button>` : `<button class="btn primary" data-nv="casa">Actualizar mi reporte</button>${ARBOL_ON ? `<button class="btn ghost" data-nv="marcar">Marcar un árbol caído</button>` : ""}<button class="btn ghost" data-nv="ok">Ahora no</button>`}</div></div>`;
   document.body.appendChild(bg);
   const cerrar = () => { bg.hidden = true; ls.set("sb_aviso_visto", { id: A.id, d: hoy }); };
   bg.addEventListener("click", (e) => {
@@ -2297,7 +2354,7 @@ $("#openInfo").addEventListener("click", () => openSheet("#sheetInfo"));
 
 /* ---------- contador del corte ---------- */
 function renderClock() {
-  if (!CORTE || Date.now() < CORTE) return;
+  if (!CORTE || Date.now() < CORTE || C.ARCHIVO) return;   // v2.6: el contador ya no suma horas
   $("#clock").hidden = false;
   $("#clockH").textContent = Math.floor((Date.now() - CORTE) / 3.6e6) + " h";
 }

@@ -2432,3 +2432,67 @@ revoke all on function public.informe_calcular() from public, anon, authenticate
 commit;
 
 select public.informe_refrescar();
+
+-- ================= Actualización 21 · Histórico por día =================
+-- PARCHE 21 · Histórico por día (v2.6)
+-- Para el modo archivo: cómo estaba cada barrio al cierre de cada día desde el 9/12, con el último reporte de cada
+-- vecino en las 48 h previas. Por barrio: [vecinos, % sin luz, % sin agua, % sin señal], solo con 3 vecinos o más.
+-- Se guarda una copia y se renueva como mucho una vez por hora: la página la pide en una sola consulta.
+-- No cambia tablas existentes ni permisos de lectura de los reportes.
+begin;
+
+create table if not exists public.historico_cache (
+  id          int primary key check (id = 1),
+  datos       jsonb not null,
+  actualizado timestamptz not null
+);
+alter table public.historico_cache enable row level security;
+revoke all on public.historico_cache from anon, authenticated;
+
+create or replace function public.historico_calcular() returns jsonb
+language sql stable security definer set search_path = public as $$
+with dias as (
+  select g::date as d, ((g::date + 1)::timestamp at time zone 'America/Asuncion') as fin
+  from generate_series(date '2026-12-09', (now() at time zone 'America/Asuncion')::date, interval '1 day') g
+),
+u as (
+  select dias.d, x.barrio_id, x.luz, x.agua, x.senal
+  from dias cross join lateral (
+    select distinct on (r.device_id) r.barrio_id, r.luz, r.agua, r.senal
+    from public.reportes r
+    where r.created_at < dias.fin and r.created_at >= dias.fin - interval '48 hours'
+    order by r.device_id, r.created_at desc
+  ) x
+),
+b as (
+  select d, barrio_id, count(*) as c,
+         round(100.0 * avg((not luz)::int)) as l, round(100.0 * avg((not agua)::int)) as a, round(100.0 * avg((not senal)::int)) as s
+  from u where barrio_id is not null group by 1, 2 having count(*) >= 3
+)
+select coalesce(jsonb_agg(jsonb_build_object('d', to_char(t.d, 'YYYY-MM-DD'), 'n', t.n, 'luz', t.luz,
+         'b', coalesce((select jsonb_object_agg(b.barrio_id, jsonb_build_array(b.c, b.l, b.a, b.s)) from b where b.d = t.d), '{}'::jsonb))
+       order by t.d), '[]'::jsonb)
+from (select d, count(*) as n, round(100.0 * avg(luz::int)) as luz from u group by d) t;
+$$;
+revoke all on function public.historico_calcular() from public, anon, authenticated;
+
+create or replace function public.historico() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare d jsonb; a timestamptz;
+begin
+  select datos, actualizado into d, a from public.historico_cache where id = 1;
+  if a is null or a < now() - interval '60 minutes' then
+    if pg_try_advisory_xact_lock(7342021) then
+      insert into public.historico_cache (id, datos, actualizado) values (1, public.historico_calcular(), now())
+        on conflict (id) do update set datos = excluded.datos, actualizado = excluded.actualizado;
+      select datos, actualizado into d, a from public.historico_cache where id = 1;
+    end if;
+  end if;
+  return coalesce(d, '[]'::jsonb);
+end $$;
+revoke all on function public.historico() from public;
+grant execute on function public.historico() to anon, authenticated;
+
+commit;
+
+select jsonb_array_length(public.historico()) as dias;

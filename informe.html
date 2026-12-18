@@ -95,7 +95,26 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
 <script>
 (() => {
   const C = window.CONFIG || {};
-  const DEMO = !(C.SUPABASE_URL && C.SUPABASE_ANON_KEY);
+  const configurado = C.SUPABASE_URL && C.SUPABASE_ANON_KEY;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const DEMO = !configurado && local && C.DEMO === true;
+  if (!configurado) {
+    document.getElementById("share").hidden = true;
+    if (!DEMO) {
+      document.getElementById("upd").textContent = "Informe no disponible";
+      const aviso = document.getElementById("err");
+      aviso.hidden = false;
+      aviso.setAttribute("role", "alert");
+      aviso.textContent = "No se pudo cargar la configuración del informe. Revisá tu conexión y probá de nuevo.";
+      const reintentar = document.createElement("button");
+      reintentar.textContent = "Reintentar";
+      reintentar.addEventListener("click", () => location.reload());
+      document.querySelector(".btns").append(reintentar);
+      return;
+    }
+    document.querySelector("h1").textContent = "Demostración local · Datos ficticios";
+    document.title = "Demostración local · Datos ficticios";
+  }
   if (C.REPO_URL) document.getElementById("repo").href = C.REPO_URL;
   const $ = (s) => document.querySelector(s);
   const nf = (v) => (v == null ? "–" : Number(v).toLocaleString("es-PY"));
@@ -332,6 +351,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && actualizado && Date.now() - actualizado > 5 * 60000) cargar(); });
   cargar();
 
+  if (DEMO) return;
   $("#share").addEventListener("click", async () => {
     const url = location.href.split("#")[0];
     const D = last || {}, A = D.arboles || {};
@@ -349,7 +369,7 @@ footer{font-size:12.5px;color:var(--mut);text-align:center;padding:10px 14px 24p
     }
     return out;
   }
-  /* ---------- datos de prueba (solo sin Supabase) ---------- */
+  /* ---------- datos de prueba (solo en localhost sin Supabase y con CONFIG.DEMO en true) ---------- */
   function demo() {
     const ids = Object.keys(NOMBRE);
     const serie = [], us = [], now = new Date(); now.setMinutes(0, 0, 0);

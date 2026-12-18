@@ -50,6 +50,8 @@ El fragmento `#mapa?...` contiene únicamente el identificador público del barr
 
 Descargas desde la app (Resumen → Datos abiertos): resumen por barrio (CSV/GeoJSON), todos los reportes (CSV/GeoJSON) y cambios de estado de las últimas 24 h (CSV). Los CSV usan `;` y UTF-8, para Excel en español.
 
+Las fechas de los CSV y GeoJSON y la hora en el nombre del archivo usan la zona horaria de Paraguay (`America/Asuncion`). Se conserva el formato `AAAA-MM-DD HH:mm:ss` de las columnas. El navegador aplica las reglas de esa zona para la fecha del evento, independientemente de la zona horaria configurada en el dispositivo móvil o la computadora que descarga los datos. Las fechas de la API se mantienen en UTC.
+
 API REST (Power BI, Python, R, Excel → Datos → Desde web), con el encabezado `apikey: <SUPABASE_ANON_KEY de config.js>`:
 
 ```

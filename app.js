@@ -1722,8 +1722,14 @@ $("#sendBtn").addEventListener("click", async () => {
 });
 // Envío con cola: respeta 1 reporte por minuto y guarda si no hay señal. Devuelve "sent" | "wait" | "offline".
 const GAP = 62000;
+// La copia de estado no necesita la nota. Solo la cola y un rechazo recuperable la conservan.
+function sinNota({ nota, ...estado }) { return estado; }
+{
+  const copia = ls.get("sb_mine", null);
+  if (copia && typeof copia === "object" && "nota" in copia) ls.set("sb_mine", sinNota(copia));
+}
 function applyLocal(row) {
-  const local = { ...row, created_at: new Date().toISOString() };
+  const local = { ...sinNota(row), created_at: new Date().toISOString() };
   trackChange(reports.get(deviceId), local);
   ls.set("sb_mine", local); upsert(local); render();
 }
@@ -1738,7 +1744,8 @@ async function submit(row) {
     const saved = await store.insert(row);
     ls.set("sb_last", Date.now()); ls.set("sb_pending", null);
     trackChange(reports.get(deviceId), saved);
-    ls.set("sb_mine", saved); upsert(saved); render(); loadStats();
+    const estado = sinNota(saved);
+    ls.set("sb_mine", estado); upsert(estado); render(); loadStats();
     return "sent";
   } catch (e) {
     if (e.offline) { encolar(row); applyLocal(row); schedule(30000); renderEnvio(); return "offline"; }
@@ -1789,7 +1796,11 @@ function renderEnvio() {
 }
 document.addEventListener("click", (e) => {
   if (e.target.closest("#envRev")) { resetForm(); openSheet("#sheetReport"); }
-  if (e.target.closest("#envX")) { ls.set("sb_rechazado", null); renderEnvio(); }
+  if (e.target.closest("#envX")) {
+    const nota = ls.get("sb_rechazado", null)?.row?.nota;
+    if (nota && $("#nota").value === nota) { $("#nota").value = ""; $("#cnt").textContent = "0"; }
+    ls.set("sb_rechazado", null); renderEnvio();
+  }
 });
 addEventListener("online", retryPending);
 setInterval(retryPending, 30000);

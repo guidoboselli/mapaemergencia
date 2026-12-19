@@ -2496,3 +2496,69 @@ grant execute on function public.historico() to anon, authenticated;
 commit;
 
 select jsonb_array_length(public.historico()) as dias;
+
+-- Vista automática de 30 min. Ejecutar este bloque en una base de ensayo con
+-- el informe y barrios_geo ya instalados. No agrega tablas, tareas ni RPC.
+begin;
+create or replace function public.informe_refrescar() returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  d jsonb;
+  hasta timestamptz;
+  repunte boolean;
+begin
+  if not pg_try_advisory_xact_lock(7342001) then return; end if;
+  select (datos #>> '{stats,vista_30_hasta}')::timestamptz into hasta
+    from public.informe_cache where id = 1;
+
+  -- Tres tramos consecutivos de diez minutos. Solo cuenta la última respuesta
+  -- de cada dispositivo en cada tramo. No sumar fallas de servicios distintos.
+  with recientes as (
+    select r.*, floor(extract(epoch from now() - r.created_at) / 600)::int as tramo
+    from public.reportes r
+    where r.created_at > now() - interval '30 minutes' and r.created_at <= now()
+  ), ultimos as (
+    select distinct on (tramo, device_id) tramo, device_id, barrio_id, luz, agua, senal
+    from recientes order by tramo, device_id, created_at desc, id desc
+  ), fallas as (
+    select u.tramo, u.barrio_id, s.servicio
+    from ultimos u
+    cross join lateral (values ('luz', u.luz), ('agua', u.agua), ('senal', u.senal)) s(servicio, funciona)
+    where not s.funciona
+  ), ritmo as (
+    select servicio, count(*) filter (where tramo = 0) as actual,
+           count(*) filter (where tramo = 1) as previo, count(*) filter (where tramo = 2) as inicial
+    from fallas group by servicio
+  ), barrios as (
+    select servicio, barrio_id from fallas
+    where tramo = 0 and barrio_id is not null
+    group by servicio, barrio_id having count(*) >= 3
+  ), cobertura as (
+    select b.servicio, case when b.barrio_id like '00%' then 'Asunción' else g.ciudad end as ciudad
+    from barrios b left join public.barrios_geo g on g.id = b.barrio_id
+  ), extendido as (
+    select servicio from cobertura where ciudad is not null
+    group by servicio having count(*) >= 3 and count(distinct ciudad) >= 2
+  )
+  select exists (
+    select 1 from ritmo join extendido using (servicio)
+    where actual * 5 >= 3 * (select count(*) from ultimos where tramo = 0)
+      and (
+        -- Inicio por dos duplicaciones o por un salto brusco desde un nivel bajo.
+        (actual >= 20 and previo >= 5 and previo >= 2 * inicial and actual >= 2 * previo)
+        or (actual >= 40 and actual >= 4 * greatest(inicial, previo))
+        -- Si persiste una falla extendida, mantener la vista aunque el ritmo se estabilice.
+        or (hasta > now() and actual >= 10)
+      )
+  ) into repunte;
+
+  if repunte then hasta := now() + interval '30 minutes';
+  elsif hasta <= now() then hasta := null;
+  end if;
+  d := public.informe_calcular();
+  d := jsonb_set(d, '{stats,vista_30_hasta}', coalesce(to_jsonb(hasta), 'null'::jsonb));
+  insert into public.informe_cache (id, datos, actualizado) values (1, d, now())
+    on conflict (id) do update set datos = excluded.datos, actualizado = excluded.actualizado;
+end $$;
+revoke all on function public.informe_refrescar() from public, anon, authenticated;
+commit;

@@ -1429,21 +1429,50 @@ $("#rkNd").addEventListener("click", onPickBarrio);
 $("#q").addEventListener("input", renderRanking);
 
 /* ---------- v2.6: histórico por día ---------- */
-// en modo archivo el mapa abre directo en el histórico (salvo un link compartido con otra vista)
-setTimeout(() => { if (C.ARCHIVO && !location.hash.startsWith(VISTA_HASH)) abrirHist(); }, 0);
-let HIST = null;
+let HIST = null, consultaHist = null;
+function salirHist() {
+  view.hist = null;
+  $("#histBar").hidden = true;
+  $("#histError").hidden = true;
+}
+const rangoHist = $("#histR");
+rangoHist.addEventListener("input", () => {
+  if (!HIST || $("#win").value !== "hist") return;
+  view.hist = +rangoHist.value;
+  pintarHist();
+});
+for (const [id, paso] of [["#histP", -1], ["#histN", 1]]) {
+  $(id).addEventListener("click", () => {
+    rangoHist.value = +rangoHist.value + paso;
+    rangoHist.dispatchEvent(new Event("input"));
+  });
+}
 async function abrirHist() {
-  const bar = $("#histBar");
+  const bar = $("#histBar"), sel = $("#win");
+  $("#histError").hidden = true;
+  sel.value = "hist";
   if (!HIST) {
     bar.hidden = false; $("#histTxt").textContent = "Cargando el histórico…";
-    try { HIST = await store.historico(); } catch (e) { console.error(e); HIST = []; }
-    if (!HIST.length) { $("#histTxt").textContent = "El histórico no está disponible por ahora."; return; }
-    const r = $("#histR"); r.max = HIST.length - 1;
-    r.addEventListener("input", () => { view.hist = +r.value; pintarHist(); });
-    $("#histP").addEventListener("click", () => { r.value = Math.max(0, +r.value - 1); r.dispatchEvent(new Event("input")); });
-    $("#histN").addEventListener("click", () => { r.value = Math.min(HIST.length - 1, +r.value + 1); r.dispatchEvent(new Event("input")); });
+    rangoHist.disabled = $("#histP").disabled = $("#histN").disabled = true;
+    if (consultaHist) return;
+    try {
+      consultaHist = store.historico();
+      const dias = await consultaHist;
+      if (Array.isArray(dias) && dias.length) HIST = dias;
+    } catch (e) { console.error(e); }
+    finally { consultaHist = null; }
+    // Una elección posterior o un enlace compartido tiene prioridad sobre la respuesta.
+    if (sel.value !== "hist") return;
+    if (!HIST) {
+      salirHist();
+      sel.value = String(view.hours);
+      $("#histError").hidden = false;
+      layout(); renderPeriodo(); render();
+      return;
+    }
   }
-  if (!HIST.length) return;
+  rangoHist.disabled = false;
+  rangoHist.max = HIST.length - 1;
   // arranca en el último día con datos en buena parte de los barrios
   const cnt = HIST.map((d) => Object.keys(d.b || {}).length), mx = Math.max(...cnt);
   let i = HIST.length - 1; while (i > 0 && cnt[i] < mx * 0.4) i--;
@@ -1477,6 +1506,7 @@ function reflejarFiltros() {
   $$("[data-op]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.op === view.op));
 }
 function aplicarVistaCompartida({ mode, op, hours }) {
+  salirHist();
   Object.assign(view, { mode, op, hours });
   $("#win").value = String(hours);
   reflejarFiltros();
@@ -1495,8 +1525,9 @@ $("#ops").addEventListener("click", (e) => {
   render(false);
 });
 $("#win").addEventListener("change", (e) => {
+  map.closePopup();
   if (e.target.value === "hist") { abrirHist(); return; }
-  view.hist = null; $("#histBar").hidden = true;
+  salirHist();
   view.hours = parseFloat(e.target.value) || 12;
   // si se pide un período más largo que lo descargado, se trae lo que falta
   if (!DEMO && view.hours > loadedH) load();
@@ -2588,6 +2619,7 @@ function ubicarVistaCompartida(barrio) {
 }
 const vistaInicial = leerVistaCompartida();
 if (vistaInicial) aplicarVistaCompartida(vistaInicial);
+else if (C.ARCHIVO) abrirHist();
 const barrioInicial = ubicarVistaCompartida(vistaInicial?.barrio);
 zoomCls();
 render();

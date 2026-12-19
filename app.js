@@ -389,7 +389,7 @@ function renderLive() {
     ? pre + " · " + fmt(STATS.vecinos) + " vecinos reportaron. ¡Sumate!"
     : pre + " · " + fmt(STATS.vecinos) + " vecinos · " + fmt(STATS.ultima_hora) + " en la última hora";
 }
-async function loadStats() { try { STATS = await store.stats(); renderLive(); renderStatsBox(); if (typeof renderArbRes === "function") renderArbRes(); } catch (e) { console.error(e); } }
+async function loadStats() { try { STATS = await store.stats(); revisarVistaAutomatica(); renderLive(); renderStatsBox(); if (typeof renderArbRes === "function") renderArbRes(); } catch (e) { console.error(e); } }
 function current() {
   if (view.hist != null) return [];   // v2.6: el histórico usa el resumen por día, no los reportes sueltos
   const cut = Date.now() - view.hours * 3600e3;
@@ -1470,6 +1470,43 @@ function render(actualizarArboles = true) {
 }
 let nudgeT = null;
 
+// La preferencia del visitante dura hasta recargar. Las estadísticas ya se
+// actualizan cada cinco minutos. Esta señal solo elige la vista inicial.
+let periodoManual = location.hash.startsWith(VISTA_HASH);
+let vistaAutomatica = false, cambiandoVista = false, finAutomatico = null;
+function respetarPeriodo() {
+  if (cambiandoVista) return;
+  periodoManual = true;
+  clearTimeout(finAutomatico);
+}
+$("#win").addEventListener("change", respetarPeriodo);
+$("#histR").addEventListener("input", respetarPeriodo);
+addEventListener("hashchange", () => {
+  if (location.hash.startsWith(VISTA_HASH)) respetarPeriodo();
+});
+function revisarVistaAutomatica() {
+  // Los clientes sin la corrección del selector histórico conservan el comportamiento anterior.
+  if (!C.ARCHIVO || !C.AUTO_30_MIN || typeof salirHist !== "function" || periodoManual) return;
+  clearTimeout(finAutomatico);
+  const hasta = Date.parse(STATS?.vista_30_hasta);
+  const restante = hasta - Date.now();
+  const activar = restante > 0 && restante <= 35 * 60000;
+  if (activar) finAutomatico = setTimeout(revisarVistaAutomatica, restante + 100);
+  if (activar === vistaAutomatica) return;
+  if (picking || document.querySelector(".sheet.show, .nvbg:not([hidden])")) {
+    clearTimeout(finAutomatico);
+    finAutomatico = setTimeout(revisarVistaAutomatica, 15000);
+    return;
+  }
+  vistaAutomatica = activar;
+  cambiandoVista = true;
+  try {
+    const sel = $("#win");
+    sel.value = activar ? "0.5" : "hist";
+    sel.dispatchEvent(new Event("change"));
+  } finally { cambiandoVista = false; }
+}
+
 /* ---------- filtros ---------- */
 function reflejarFiltros() {
   $$("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === view.mode));
@@ -1753,6 +1790,7 @@ $("#aOtro").addEventListener("click", () => { resetArbForm(); aGps(); });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && !bg.hidden) cerrar(); });
   // sale unos segundos después de entrar, sin taparle nada a quien ya está reportando
   const mostrar = () => {
+    if (C.ARCHIVO && $("#win").value !== "hist") return;
     if (Date.now() - (ls.get("sb_ult_aviso", 0) || 0) < 30 * 60000) return;   // ya hubo otro aviso hace poco: queda para la próxima visita
     if (picking || document.querySelector(".sheet.show")) return setTimeout(mostrar, 15000);
     bg.hidden = false; ls.set("sb_ult_aviso", Date.now()); NOVEDADES_VISTO = true; const p = bg.querySelector(".btn"); if (p) p.focus({ preventScroll: true }); };

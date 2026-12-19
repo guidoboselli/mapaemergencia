@@ -59,6 +59,9 @@ window.CONFIG = {
   // v2.6: el mapa pasa a modo archivo. Abre en «Histórico por día», sin el contador de horas del corte
   // y sin la opción «Desde el corte general» al reportar. Para volver al modo emergencia: ARCHIVO: false
   ARCHIVO: true,
+  // En archivo, abrir 30 min solo mientras la base indique un repunte regional.
+  // false conserva siempre el histórico de entrada. No cambia el contador del corte.
+  AUTO_30_MIN: true,
   AVISO_NUEVO: {
     id: "archivo-2612",
     titulo: "El mapa pasa a modo histórico",

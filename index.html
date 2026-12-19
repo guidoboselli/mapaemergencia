@@ -103,6 +103,7 @@ button{cursor:pointer}
 </header>
 <div id="chrome" style="position:fixed;z-index:999;left:0;right:0">
   <div class="aviso" id="avisoDb" hidden role="status"><b>Mucha demanda:</b> estamos ampliando el mapa y en unos minutos vuelve a mostrar datos. Si reportás ahora, tu reporte se guarda y se envía solo.</div>
+  <div class="aviso" id="histError" hidden role="status">No se pudo cargar el histórico. Para reintentar elegí «Histórico por día».</div>
   <div class="aviso man" id="avisoMan" hidden role="status"></div>
   <div class="demo" id="demo"><b>Prueba:</b> <span>datos solo en este equipo</span>
     <button id="demoSeed">Datos de ejemplo</button><button id="demoClear">Borrar</button></div>
@@ -171,6 +172,7 @@ button{cursor:pointer}
 <div id="map" role="application" aria-label="Mapa de barrios del Gran Asunción"></div>
 <div class="legend" id="legend"></div>
 <style>
+.hist[hidden]{display:none}
 .hist{position:fixed;z-index:901;left:50%;transform:translateX(-50%);bottom:calc(84px + var(--safe-b));width:min(520px,calc(100% - 20px));background:var(--bg);color:var(--ink);border-radius:14px;box-shadow:0 4px 18px #0003;padding:10px 12px;display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:2px 8px;align-items:center}
 .hist button{width:44px;height:44px;border-radius:10px;border:1px solid #0002;background:var(--bg);color:inherit;font-size:20px;cursor:pointer}
 .hist button:disabled{opacity:.35;cursor:default}

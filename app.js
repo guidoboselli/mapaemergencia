@@ -586,8 +586,12 @@ function popupHtml(f) {
     ${fila("Sin luz", `${a.luz0} de ${a.n}`)}${fila("Sin agua", `${a.agua0} de ${a.n}`)}${fila("Sin señal", `${a.sen0} de ${a.n}`)}${fila("Señal va y viene", `${a.sen1} de ${a.n}`)}
     ${a.desdeCorte ? fila("Sin luz desde el corte", `${a.desdeCorte} vecino${a.desdeCorte > 1 ? "s" : ""}`) : ""}${a.rec ? fila("Volvió y se cortó otra vez", `${a.rec} vecino${a.rec > 1 ? "s" : ""}`) : ""}${opRows}</table>${view.mode === "general" ? `<div class="mu" style="font-size:12px;margin-top:4px">Estado general: combina luz (50%), agua (35%) y señal (15%).</div>` : ""}</details>` : "";
   const meta = view.hist != null ? (a.n ? `${a.n} vecinos · cómo estaba al cierre del ${HFECHA(view.hist)}` : `Sin datos suficientes el ${HFECHA(view.hist)}`) : `${op ? esc(op) + ": " : ""}${n ? n + " reporte" + (n > 1 ? "s" : "") + " · último " + ago(detalle.last) : "Sin reportes en " + perTxt()}${n && n < MIN ? " · pocos datos" : ""}${v != null && a.resp ? " · sin reportes recientes: se muestran las últimas 24 h" : v != null && frescura(a) === 2 ? " · dato de hace más de 3 h" : ""}`;
+  const ref = referenciasLuz.get(f.properties.id);
+  const anterior = view.mode === "luz" && view.hist == null && !n
+    ? '<div class="ln"><b>Estado actual desconocido</b>' + (ref
+      ? "<br>" + esc(ref.etiqueta) + " · " + pct(1 - ref.falta) + " con luz" : "") + "</div>" : "";
   return `<div class="pp"><div class="ph"><h3>${esc(nomB(f))}</h3>${est ? `<span class="est" style="background:${est[1]}${est[1] === COL.mid ? ";color:#1b1f24" : ""}">${est[0]}</span>` : ""}</div>
-    <div class="m">${meta}</div>${cifras}${lineas}${mas}</div>`;
+    <div class="m">${meta}</div>${anterior}${cifras}${lineas}${mas}</div>`;
 }
 // el recuadro del barrio queda abierto cuando llegan reportes nuevos: se actualiza su contenido
 // (idea y solución de @curcov, PR #1)
@@ -615,11 +619,61 @@ function frescura(a) {
   if (view.hours >= 12) return h < 3 ? 0 : h < 8 ? 1 : 2;   // v2.5: con períodos largos, «reciente» es de las últimas horas
   return h < 1 ? 0 : h < 3 ? 1 : 2;
 }
+// #26 · Referencias visuales solamente. No se incorporan al resumen ni a AGG.
+const referenciasLuz = new Map();
+let archivoLuz = null, cargandoLuz = false, reintentoLuz = 0;
+function prepararReferenciasLuz() {
+  referenciasLuz.clear();
+  if (!view.bar || view.mode !== "luz" || view.hist != null || $("#win").value === "hist") return;
+  const ahora = Date.now(), recientes = new Map();
+  for (const r of reports.values()) {
+    if (r._ts < ahora - 86400000 || r._ts > ahora || AGG[r.barrio_id]?.n !== 0) continue;
+    const ref = recientes.get(r.barrio_id) || { n: 0, sin: 0, ultimo: 0 };
+    ref.n++;
+    if (!r.luz) ref.sin++;
+    ref.ultimo = Math.max(ref.ultimo, r._ts);
+    recientes.set(r.barrio_id, ref);
+  }
+  for (const [id, ref] of recientes) {
+    if (ref.n < MIN) continue;
+    const fecha = new Date(ref.ultimo).toLocaleString("es-PY", { timeZone: "America/Asuncion", dateStyle: "short", timeStyle: "short" });
+    referenciasLuz.set(id, { falta: ref.sin / ref.n, etiqueta: "Últimas 24 h · último aviso " + fecha });
+  }
+  // Los enlaces directos pueden entrar a Luz sin haber abierto el archivo.
+  const dias = HIST || archivoLuz;
+  if (!dias) {
+    if (C.ARCHIVO && !cargandoLuz && ahora >= reintentoLuz && !(typeof consultaHist !== "undefined" && consultaHist)) {
+      cargandoLuz = true;
+      store.historico().then((datos) => {
+        if (Array.isArray(datos) && datos.length) { archivoLuz = datos; renderMap(false); }
+      }).catch(console.error).finally(() => { cargandoLuz = false; reintentoLuz = Date.now() + 300000; });
+    }
+    return;
+  }
+  const hoy = new Date(ahora).toLocaleDateString("sv-SE", { timeZone: "America/Asuncion" });
+  for (let i = dias.length - 1; i >= 0; i--) {
+    const { d, b } = dias[i];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d >= hoy) continue;
+    for (const id in b) {
+      if (AGG[id]?.n !== 0 || recientes.has(id) || referenciasLuz.has(id)) continue;
+      const [n, sin] = b[id];
+      if (n < MIN || !Number.isFinite(sin) || sin < 0 || sin > 100) continue;
+      referenciasLuz.set(id, { falta: sin / 100, etiqueta: "Cierre del " + d.split("-").reverse().join("/") });
+    }
+  }
+}
 function renderMap(actualizarPuntos = true) {
+  prepararReferenciasLuz();
   const fade = typeof arbOn !== "undefined" && arbOn ? 0.35 : 1;
-  layer.setStyle((f) => view.bar
-    ? { fillColor: colorFor(value(AGG[f.properties.id])), fillOpacity: (value(AGG[f.properties.id]) == null ? 0.25 : 0.68 * FRESCO[frescura(AGG[f.properties.id])]) * fade, opacity: 1 }
-    : { fillOpacity: 0, opacity: 0.35 });
+  layer.setStyle((f) => {
+    const id = f.properties.id, ref = referenciasLuz.get(id);
+    const borde = { dashArray: null, color: dark ? "#0d1014" : "#ffffff" };
+    if (!view.bar) return { ...borde, fillOpacity: 0, opacity: 0.35 };
+    if (ref) return { dashArray: "3 4", color: dark ? "#afbac4" : "#626a73", opacity: 0.85,
+      fillColor: colorFor(ref.falta), fillOpacity: 0.18 * fade };
+    const v = value(AGG[id]);
+    return { ...borde, fillColor: colorFor(v), fillOpacity: (v == null ? 0.25 : 0.68 * FRESCO[frescura(AGG[id])]) * fade, opacity: 1 };
+  });
   renderLegend();
   if (view.pts && actualizarPuntos) {
     renderPuntos(current());
@@ -640,8 +694,9 @@ function legendFull() {
 }
 LEG_ANCHA.addEventListener("change", () => renderLegend());
 function renderLegend() {
+  const nota = referenciasLuz.size ? '<div class="l2">Borde punteado · dato anterior, sin confirmar</div>' : "";
   if (LEG_ANCHA.matches) {
-    const h = legendFull(); $("#legend").classList.add("full"); $("#legend").innerHTML = h; $("#legend").style.display = h ? "" : "none"; return;
+    const h = legendFull() + nota; $("#legend").classList.add("full"); $("#legend").innerHTML = h; $("#legend").style.display = h ? "" : "none"; return;
   }
   $("#legend").classList.remove("full");
   // compacta: una fila de colores y, debajo, la intensidad por frescura (ocupa ~45 px en vez de ~150)
@@ -656,7 +711,7 @@ function renderLegend() {
     : "";
   const arb = typeof arbOn !== "undefined" && arbOn
     ? `<div class="l1"><b>Árboles</b>${[[1, "Vereda o paseo"], [2, "Carril"], [3, "Corta paso"], [4, "Cables"]].map(([v, l]) => `<span><i class="ar" style="border-color:${ARB_COL[v]}"></i>${l}</span>`).join("")}</div>` : "";
-  $("#legend").innerHTML = est + arb;
+  $("#legend").innerHTML = est + arb + nota;
   $("#legend").style.display = est || arb ? "" : "none";
 }
 

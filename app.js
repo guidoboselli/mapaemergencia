@@ -379,11 +379,19 @@ const HFECHA = (i) => { const d = HIST && HIST[i]; return d ? d.d.slice(8, 10) +
 const perTxt = () => (view.hist != null ? "el " + HFECHA(view.hist) : view.hours < 1 ? "los últimos " + Math.round(view.hours * 60) + " min" : view.hours === 1 ? "la última hora" : "las últimas " + view.hours + " h");
 const perShort = () => (view.hist != null ? HFECHA(view.hist) : view.hours < 1 ? Math.round(view.hours * 60) + " min" : view.hours + " h");
 const fmt = (n) => Number(n || 0).toLocaleString("es-PY");
+// La ventana de 30 minutos puede empezar ayer, incluso si el teléfono usa otra zona.
+const diaPy = new Intl.DateTimeFormat("es-PY", { timeZone: "America/Asuncion", day: "2-digit" });
 function renderLive() {
   try { renderAvisos(); } catch (e) {}
   $("#liveDot").classList.toggle("on", live);
   // si el canal en vivo está lleno o caído pero los datos cargan, se actualiza cada pocos minutos
   const pre = live ? (DEMO ? "Prueba" : "En vivo") : lastLoad ? (POLL ? "Actualizado " + agoShort(lastPoll || lastLoad) : "Se actualiza cada 3 min") : loadErr ? "Reconectando…" : slowLoad ? "Cargando, hay mucha gente conectada…" : "Conectando…";
+  if (view.hist == null && view.hours === 0.5 && $("#win").value === "0.5") {
+    const ahora = Date.now();
+    const periodo = diaPy.format(ahora) === diaPy.format(ahora - 30 * 60000) ? "Hoy · 30 min" : "Últimos 30 min";
+    $("#liveTxt").textContent = periodo + " · " + pre;
+    return;
+  }
   if (!STATS) { $("#liveTxt").textContent = pre; return; }
   $("#liveTxt").textContent = STATS.vecinos < 25
     ? pre + " · " + fmt(STATS.vecinos) + " vecinos reportaron. ¡Sumate!"

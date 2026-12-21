@@ -392,9 +392,9 @@ function renderLive() {
 async function loadStats() { try { STATS = await store.stats(); renderLive(); renderStatsBox(); if (typeof renderArbRes === "function") renderArbRes(); } catch (e) { console.error(e); } }
 function current() {
   if (view.hist != null) return [];   // v2.6: el histórico usa el resumen por día, no los reportes sueltos
-  const cut = Date.now() - view.hours * 3600e3;
+  const ahora = Date.now(), cut = ahora - view.hours * 3600e3;
   const all = [];
-  for (const r of reports.values()) if (r._ts >= cut) all.push(r);
+  for (const r of reports.values()) if (r._ts >= cut && r._ts <= ahora) all.push(r);
   return all;
 }
 
@@ -427,7 +427,8 @@ function aggregate(all = current()) {
   for (const r of all) { const a = A[r.barrio_id]; if (a) sumar(a, r); }
   // v2.5 (idea de @mkipp77-lab, #26): si un barrio no llega a 3 reportes en el período, se usan las últimas 24 h,
   // pintado tenue y con la aclaración en el cartel. Así los barrios no se apagan cuando bajan los reportes.
-  if (view.hours < 24) {
+  // En 30 min interesa el estado inmediato, incluso si un barrio queda sin muestra suficiente.
+  if (view.hours > 0.5 && view.hours < 24) {
     const cut = Date.now() - view.hours * 3600e3, cut24 = Date.now() - 24 * 3600e3, R = {};
     for (const r of reports.values()) {
       if (r._ts < cut24 || r._ts >= cut || !A[r.barrio_id] || A[r.barrio_id].n >= MIN) continue;
@@ -2669,7 +2670,14 @@ setInterval(() => { if (!DEMO && POLL && document.visibilityState === "visible")
 setInterval(() => { if (document.visibilityState === "visible" && (arbOn || $("#sheetRuta").classList.contains("show"))) { loadArb48(); loadVotosArb(); } }, 60000);
 renderClock(); setInterval(renderClock, 60000); updateDock();
 // respaldo por si el canal en vivo se corta: recarga cada 2 minutos
-setInterval(renderLive, 60000);
+// Los avisos pueden vencer aunque no llegue nada nuevo. Reutilizar la copia local.
+function actualizarVentanaCorta() {
+  if (document.visibilityState !== "visible") return;
+  if (view.hist == null && view.hours === 0.5) render(false);
+  else renderLive();
+}
+setInterval(actualizarVentanaCorta, 60000);
+document.addEventListener("visibilitychange", actualizarVentanaCorta);
 setInterval(() => { try { nudgeCheck(); } catch (e) {} }, 5 * 60000);
 document.addEventListener("visibilitychange", () => {
   if (!DEMO && document.visibilityState === "visible" && Date.now() - lastFull > 10 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadStats(); }
